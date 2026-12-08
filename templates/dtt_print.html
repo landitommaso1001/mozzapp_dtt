@@ -33,9 +33,10 @@
 <body>
     <div class="toolbar">
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <strong>DTT N. {{ doc_number }}</strong>
+            <label style="font-size: 12px; font-weight: 700;">N.:</label>
+            <input type="text" id="liveDocInput" class="plate-input" style="width: 85px;" value="{{ doc_number }}" placeholder="N." oninput="updateDocAndPlate()">
             <label style="font-size: 12px; font-weight: 700;">Targa:</label>
-            <input type="text" id="livePlateInput" class="plate-input" value="{{ plate }}" oninput="updateAllPlates(this.value)">
+            <input type="text" id="livePlateInput" class="plate-input" value="{{ plate }}" oninput="updateDocAndPlate()">
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button onclick="window.print()" class="btn btn-print">🖨️ Stampa</button>
@@ -130,60 +131,85 @@
     </div>
 
     <script>
-        const pdfFilename = "{{ pdf_filename }}";
+        let cachedPdfBlob = null;
+        let cachedPdfFile = null;
         const waChatUrl = "{{ wa_chat_url|safe }}";
 
-        function updateAllPlates(val) {
-            document.querySelectorAll('.active-plate-cell strong').forEach(el => {
-                el.textContent = val;
-            });
+        function getCurrentPdfFilename() {
+            const docNum = (document.getElementById('liveDocInput').value || 'DTT').trim();
+            return `DTT_${docNum}_{{ client.name.replace(' ', '_') }}_{{ month_name }}_{{ year }}.pdf`;
         }
 
-        async function shareOrDownloadPdf() {
-            const btn = document.getElementById('waPdfBtn');
-            btn.textContent = '⏳ Scaricamento PDF...';
-            btn.disabled = true;
+        async function prefetchPdf() {
+            const docNum = encodeURIComponent(document.getElementById('liveDocInput').value || '');
+            const livePlate = encodeURIComponent(document.getElementById('livePlateInput').value || '');
+            const pdfUrl = `/dtt/pdf?client_id={{ client.id }}&year={{ year }}&month={{ month }}&doc_number=${docNum}&plate=${livePlate}`;
 
-            try {
-                const livePlate = encodeURIComponent(document.getElementById('livePlateInput').value || '');
-                const pdfUrl = `/dtt/pdf?client_id={{ client.id }}&year={{ year }}&month={{ month }}&doc_number={{ doc_number }}&plate=${livePlate}`;
+            const resp = await fetch(pdfUrl);
+            if (!resp.ok) throw new Error("Errore generazione PDF dal server");
 
-                const resp = await fetch(pdfUrl);
-                if (!resp.ok) throw new Error("Errore generazione PDF dal server");
+            cachedPdfBlob = await resp.blob();
+            cachedPdfFile = new File([cachedPdfBlob], getCurrentPdfFilename(), { type: 'application/pdf' });
+        }
 
-                const pdfBlob = await resp.blob();
-                const pdfFile = new File([pdfBlob], pdfFilename, { type: 'application/pdf' });
+        function updateDocAndPlate() {
+            const docVal = document.getElementById('liveDocInput').value;
+            const plateVal = document.getElementById('livePlateInput').value;
 
-                // Mobile Native Share (sends actual PDF file directly to WhatsApp)
-                if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
-                    await navigator.share({
-                        files: [pdfFile],
-                        title: pdfFilename,
-                        text: "Nota di Consegna DTT - {{ client.name }}"
-                    });
-                    return;
-                }
+            const docDisplay = document.getElementById('docNumberDisplay');
+            if (docDisplay) docDisplay.textContent = docVal ? 'N.' + docVal : 'N.';
 
-                // Desktop Fallback: Download PDF + Open WhatsApp chat
-                const url = URL.createObjectURL(pdfBlob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = pdfFilename;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
+            document.querySelectorAll('.active-plate-cell strong').forEach(el => {
+                el.textContent = plateVal;
+            });
 
-                if (waChatUrl) {
-                    window.open(waChatUrl, '_blank');
-                }
-            } catch (err) {
-                if (err.name !== 'AbortError') {
-                    alert("Errore PDF: " + err.message);
-                }
-            } finally {
-                btn.textContent = '💬 Invia PDF su WhatsApp';
-                btn.disabled = false;
+            // Re-fetch updated PDF in background whenever N. or Targa changes
+            cachedPdfFile = null;
+            prefetchPdf().catch(err => console.error(err));
+        }
+
+        // Pre-fetch PDF immediately when page opens so button tap has 0ms delay
+        window.addEventListener('load', () => {
+            prefetchPdf().catch(err => console.error(err));
+        });
+
+        function shareOrDownloadPdf() {
+            if (!cachedPdfFile) {
+                alert("PDF ancora in preparazione, riprova tra 1 secondo.");
+                prefetchPdf();
+                return;
+            }
+
+            // 1. Mobile Native Share (fires synchronously inside click event!)
+            if (navigator.canShare && navigator.canShare({ files: [cachedPdfFile] })) {
+                navigator.share({
+                    files: [cachedPdfFile],
+                    title: getCurrentPdfFilename(),
+                    text: "Nota di Consegna DTT - {{ client.name }}"
+                }).catch(err => {
+                    if (err.name !== 'AbortError') {
+                        downloadAndOpenWa();
+                    }
+                });
+                return;
+            }
+
+            // 2. Desktop Fallback
+            downloadAndOpenWa();
+        }
+
+        function downloadAndOpenWa() {
+            const url = URL.createObjectURL(cachedPdfBlob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = getCurrentPdfFilename();
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+
+            if (waChatUrl) {
+                window.open(waChatUrl, '_blank');
             }
         }
     </script>

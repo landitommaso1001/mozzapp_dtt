@@ -307,7 +307,7 @@ def print_dtt():
     client_id = request.args.get("client_id", "")
     year = int(request.args.get("year", date.today().year))
     month = int(request.args.get("month", date.today().month))
-    doc_number = request.args.get("doc_number", "107").strip()
+    doc_number = request.args.get("doc_number", "").strip()
     plate = request.args.get("plate", "FM 119 NV").strip()
 
     if not client_id.isdigit():
@@ -571,7 +571,7 @@ def download_dtt_pdf():
     client_id = request.args.get("client_id", "")
     year = int(request.args.get("year", date.today().year))
     month = int(request.args.get("month", date.today().month))
-    doc_number = request.args.get("doc_number", "107").strip()
+    doc_number = request.args.get("doc_number", "").strip()
     plate = request.args.get("plate", "FM 119 NV").strip()
 
     client = Client.query.get_or_404(int(client_id))
