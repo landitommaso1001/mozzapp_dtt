@@ -560,3 +560,159 @@ def restore_backup():
         flash(f"Errore durante il ripristino: {str(e)}", "danger")
 
     return redirect(url_for("main.dashboard", tab="products"))
+# ================= SERVER-SIDE OFFICIAL DTT PDF GENERATOR =================
+@main_bp.route("/dtt/pdf", methods=["GET"])
+@login_required
+def download_dtt_pdf():
+    from datetime import timedelta
+    from flask import Response
+    from fpdf import FPDF
+
+    client_id = request.args.get("client_id", "")
+    year = int(request.args.get("year", date.today().year))
+    month = int(request.args.get("month", date.today().month))
+    doc_number = request.args.get("doc_number", "107").strip()
+    plate = request.args.get("plate", "FM 119 NV").strip()
+
+    client = Client.query.get_or_404(int(client_id))
+    italian_months = [
+        "", "Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
+        "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"
+    ]
+    month_name = italian_months[month] if 1 <= month <= 12 else str(month)
+    _, num_days = calendar.monthrange(year, month)
+    month_prefix = f"{year:04d}-{month:02d}-"
+
+    logs = DeliveryLog.query.filter(
+        DeliveryLog.client_id == client.id,
+        DeliveryLog.date.startswith(month_prefix)
+    ).all()
+
+    daily_map = {d: {"g1": 0.0, "g2": 0.0} for d in range(1, 32)}
+    for log in logs:
+        try:
+            day_num = int(log.date.split("-")[2])
+            if day_num in daily_map:
+                for item in log.items:
+                    if item.dtt_group == "G2":
+                        daily_map[day_num]["g2"] += item.dtt_kg
+                    else:
+                        daily_map[day_num]["g1"] += item.dtt_kg
+        except Exception:
+            continue
+
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=False)
+    pdf.add_page()
+    pdf.set_margins(10, 8, 10)
+
+    # Header Box
+    pdf.set_xy(10, 8)
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.multi_cell(80, 4.2,
+        "EREDI DI MANZI CATERINA S.N.C\n"
+        "Di Vicedomini Mario & C.\n"
+        "Via C. Di Lieto 28 Fraz. Cesarano\n"
+        "84010 TRAMONTI (SA)\n"
+        "P.IVA 05866080657  C.F. 05866080657\n"
+        "Tel & Fax 089.876985",
+        border=1
+    )
+
+    pdf.set_xy(90, 8)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(110, 12.6, "NOTA DI CONSEGNA TENTATA VENDITA (D.P.R.472 del 14.08.1996)", border=1, align="C")
+    pdf.set_xy(90, 20.6)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(110, 12.6, f"  Mese di {month_name}          Anno {year}          N.{doc_number}", border=1, align="L")
+
+    # Client Boxes
+    pdf.set_xy(10, 33.2)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.cell(190, 4.5, " Cessionario: ditta, dipendenza, domicilio o residenza", border="LTR", ln=1)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(190, 5.5, f" {client.name}", border="LBR", ln=1)
+
+    pdf.set_font("Helvetica", "", 8)
+    pdf.cell(190, 4.5, " Luogo di consegna", border="LTR", ln=1)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(190, 5.5, f" {client.address}", border="LBR", ln=1)
+
+    # Table Header
+    y_tbl = pdf.get_y()
+    pdf.set_font("Helvetica", "B", 8)
+    pdf.set_xy(10, y_tbl)
+    pdf.cell(14, 15, "GIORNO", border=1, align="C")
+
+    pdf.set_xy(24, y_tbl)
+    pdf.cell(48, 5, "FIOR DI LATTE / PROVOLA", border=1, align="C")
+    pdf.set_xy(24, y_tbl + 5)
+    pdf.cell(48, 5, "QUANTITA'/Kg", border=1, align="C")
+    pdf.set_xy(24, y_tbl + 10)
+    for sub in ("Cons.", "Rest.", "Sost."):
+        pdf.cell(16, 5, sub, border=1, align="C")
+
+    pdf.set_xy(72, y_tbl)
+    pdf.cell(48, 5, "RICOTTA", border=1, align="C")
+    pdf.set_xy(72, y_tbl + 5)
+    pdf.cell(48, 5, "QUANTITA'/Kg", border=1, align="C")
+    pdf.set_xy(72, y_tbl + 10)
+    for sub in ("Cons.", "Rest.", "Sost."):
+        pdf.cell(16, 5, sub, border=1, align="C")
+
+    pdf.set_xy(120, y_tbl)
+    pdf.cell(26, 10, "Lotto", border=1, align="C")
+    pdf.set_xy(120, y_tbl + 10)
+    pdf.cell(26, 5, "Numero", border=1, align="C")
+
+    pdf.set_xy(146, y_tbl)
+    pdf.cell(24, 15, "Targa", border=1, align="C")
+    pdf.set_xy(170, y_tbl)
+    pdf.cell(30, 15, "Firma", border=1, align="C")
+
+    # 31 Daily Rows
+    pdf.set_y(y_tbl + 15)
+    tot_g1, tot_g2 = 0.0, 0.0
+    for d in range(1, 32):
+        g1_v = daily_map[d]["g1"] if d <= num_days else 0.0
+        g2_v = daily_map[d]["g2"] if d <= num_days else 0.0
+        has_deliv = (g1_v > 0 or g2_v > 0)
+        tot_g1 += g1_v
+        tot_g2 += g2_v
+
+        lotto_str = (date(year, month, d) + timedelta(days=5)).strftime("%d.%m.%Y") if (has_deliv and d <= num_days) else ""
+        row_plate = plate if has_deliv else ""
+
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.cell(14, 6.4, str(d), border=1, align="C")
+        pdf.cell(16, 6.4, f"{g1_v:.2f}".replace(".", ",") if g1_v > 0 else "", border=1, align="C")
+        pdf.cell(16, 6.4, "", border=1, align="C")
+        pdf.cell(16, 6.4, "", border=1, align="C")
+        pdf.cell(16, 6.4, f"{g2_v:.2f}".replace(".", ",") if g2_v > 0 else "", border=1, align="C")
+        pdf.cell(16, 6.4, "", border=1, align="C")
+        pdf.cell(16, 6.4, "", border=1, align="C")
+        pdf.cell(26, 6.4, lotto_str, border=1, align="C")
+        pdf.cell(24, 6.4, row_plate, border=1, align="C")
+        pdf.cell(30, 6.4, "", border=1, align="C")
+        pdf.ln()
+
+    # Totals Row
+    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.cell(14, 7, "Totale", border=1, align="C")
+    pdf.cell(16, 7, f"{tot_g1:.2f}".replace(".", ","), border=1, align="C")
+    pdf.cell(16, 7, "", border=1)
+    pdf.cell(16, 7, "", border=1)
+    pdf.cell(16, 7, f"{tot_g2:.2f}".replace(".", ","), border=1, align="C")
+    pdf.cell(16, 7, "", border=1)
+    pdf.cell(16, 7, "", border=1)
+    pdf.cell(26, 7, "", border=1)
+    pdf.cell(24, 7, "", border=1)
+    pdf.cell(30, 7, "", border=1)
+
+    pdf_bytes = bytes(pdf.output())
+    filename = f"DTT_{doc_number}_{client.name.replace(' ', '_')}_{month_name}_{year}.pdf"
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f"inline; filename={filename}"}
+    )
