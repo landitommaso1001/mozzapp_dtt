@@ -1,8 +1,9 @@
 import calendar
+import json
 import urllib.parse
 from datetime import datetime, date
 from functools import wraps
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session, current_app
+from flask import Blueprint, render_template, request, redirect, url_for, flash, session, current_app, Response
 from extensions import db
 from models import Client, Product, DeliveryLog, DeliveryItem
 
@@ -401,3 +402,166 @@ def print_dtt():
         tot_g2=f"{tot_g2:.2f}".replace(".", ","),
         wa_dtt_url=wa_dtt_url
     )
+# ================= DATABASE JSON BACKUP & RESTORE =================
+@main_bp.route("/database/backup", methods=["GET"])
+@login_required
+def export_backup():
+    import json
+    from flask import Response
+
+    try:
+        payload = {
+            "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "clients": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "phone": c.phone,
+                    "address": c.address,
+                    "category": c.category
+                }
+                for c in Client.query.all()
+            ],
+            "products": [
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    "price_ristorante": p.price_ristorante,
+                    "price_alimentari": p.price_alimentari,
+                    "price_special": p.price_special,
+                    "dtt_group": p.dtt_group,
+                    "available": p.available
+                }
+                for p in Product.query.all()
+            ],
+            "deliveries": [
+                {
+                    "code": d.code,
+                    "client_id": d.client_id,
+                    "date": d.date,
+                    "status": d.status,
+                    "payment_status": d.payment_status,
+                    "total_real_amount": d.total_real_amount,
+                    "notes": d.notes,
+                    "items": [
+                        {
+                            "product_id": it.product_id,
+                            "product_name": it.product_name,
+                            "dtt_group": it.dtt_group,
+                            "real_kg": it.real_kg,
+                            "dtt_kg": it.dtt_kg,
+                            "unit_price": it.unit_price,
+                            "line_total": it.line_total
+                        }
+                        for it in d.items
+                    ]
+                }
+                for d in DeliveryLog.query.all()
+            ]
+        }
+
+        filename = f"Vicedomini_DTT_Backup_{datetime.now().strftime('%d_%m_%Y_%H%M')}.json"
+        return Response(
+            json.dumps(payload, indent=2, ensure_ascii=False),
+            mimetype="application/json",
+            headers={"Content-Disposition": f"attachment; filename={filename}"}
+        )
+    except Exception as e:
+        flash(f"Errore durante il backup: {str(e)}", "danger")
+        return redirect(url_for("main.dashboard", tab="products"))
+
+
+@main_bp.route("/database/restore", methods=["POST"])
+@login_required
+def restore_backup():
+    import json
+
+    uploaded = request.files.get("backup_file")
+    if not uploaded or not uploaded.filename.endswith(".json"):
+        flash("Seleziona un file di backup valido (.json).", "danger")
+        return redirect(url_for("main.dashboard", tab="products"))
+
+    try:
+        data = json.load(uploaded)
+
+        # 1. Restore Clients & map old IDs to new IDs
+        client_id_map = {}
+        for c_data in data.get("clients", []):
+            existing = Client.query.filter_by(name=c_data["name"], address=c_data.get("address", "")).first()
+            if existing:
+                client_id_map[c_data["id"]] = existing.id
+            else:
+                new_c = Client(
+                    name=c_data["name"],
+                    phone=c_data.get("phone", ""),
+                    address=c_data.get("address", ""),
+                    category=c_data.get("category", "Ristorante")
+                )
+                db.session.add(new_c)
+                db.session.flush()
+                client_id_map[c_data["id"]] = new_c.id
+
+        # 2. Restore Products & map old IDs to new IDs
+        product_id_map = {}
+        for p_data in data.get("products", []):
+            existing_p = Product.query.filter_by(name=p_data["name"]).first()
+            if existing_p:
+                product_id_map[p_data["id"]] = existing_p.id
+            else:
+                new_p = Product(
+                    name=p_data["name"],
+                    price_ristorante=p_data.get("price_ristorante", 0.0),
+                    price_alimentari=p_data.get("price_alimentari", 0.0),
+                    price_special=p_data.get("price_special", 0.0),
+                    dtt_group=p_data.get("dtt_group", "G1"),
+                    available=p_data.get("available", True)
+                )
+                db.session.add(new_p)
+                db.session.flush()
+                product_id_map[p_data["id"]] = new_p.id
+
+        # 3. Restore Deliveries & Line Items (skip duplicates by code)
+        restored_count = 0
+        fallback_product = Product.query.first()
+        for d_data in data.get("deliveries", []):
+            if DeliveryLog.query.filter_by(code=d_data["code"]).first():
+                continue
+            mapped_client_id = client_id_map.get(d_data.get("client_id"))
+            if not mapped_client_id:
+                continue
+
+            new_items = []
+            for it in d_data.get("items", []):
+                mapped_prod_id = product_id_map.get(it.get("product_id")) or (fallback_product.id if fallback_product else 1)
+                new_items.append(
+                    DeliveryItem(
+                        product_id=mapped_prod_id,
+                        product_name=it.get("product_name", "Prodotto"),
+                        dtt_group=it.get("dtt_group", "G1"),
+                        real_kg=it.get("real_kg", 0.0),
+                        dtt_kg=it.get("dtt_kg", 0.0),
+                        unit_price=it.get("unit_price", 0.0),
+                        line_total=it.get("line_total", 0.0)
+                    )
+                )
+
+            new_log = DeliveryLog(
+                code=d_data["code"],
+                client_id=mapped_client_id,
+                date=d_data["date"],
+                status=d_data.get("status", "Consegnato"),
+                payment_status=d_data.get("payment_status", "Da Saldare"),
+                total_real_amount=d_data.get("total_real_amount", 0.0),
+                notes=d_data.get("notes", ""),
+                items=new_items
+            )
+            db.session.add(new_log)
+            restored_count += 1
+
+        db.session.commit()
+        flash(f"Ripristino completato! Importate {restored_count} consegne e sincronizzati clienti e listino.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Errore durante il ripristino: {str(e)}", "danger")
+
+    return redirect(url_for("main.dashboard", tab="products"))
