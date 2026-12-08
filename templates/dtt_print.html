@@ -131,56 +131,76 @@
     </div>
 
     <script>
+        let cachedPdfBlob = null;
+        let cachedPdfFile = null;
+        const pdfFilename = "{{ pdf_filename }}";
+        const waChatUrl = "{{ wa_chat_url|safe }}";
+
+        async function buildPdf() {
+            const element = document.getElementById('dttSheet');
+            const opt = {
+                margin: 4,
+                filename: pdfFilename,
+                image: { type: 'jpeg', quality: 0.95 },
+                html2canvas: { scale: 2, useCORS: true },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+            cachedPdfBlob = await html2pdf().set(opt).from(element).outputPdf('blob');
+            cachedPdfFile = new File([cachedPdfBlob], pdfFilename, { type: 'application/pdf' });
+        }
+
         function updateAllPlates(val) {
             document.querySelectorAll('.active-plate-cell strong').forEach(el => {
                 el.textContent = val;
             });
+            cachedPdfFile = null; // Mark PDF for rebuild if plate changed
         }
+
+        // Pre-build PDF right when the page loads
+        window.addEventListener('load', () => {
+            buildPdf().catch(err => console.error("PDF prebuild error:", err));
+        });
 
         async function shareOrDownloadPdf() {
             const btn = document.getElementById('waPdfBtn');
-            const oldText = btn.textContent;
-            btn.textContent = '⏳ Generazione PDF...';
-            btn.disabled = true;
+            btn.textContent = '⏳ Preparazione...';
 
             try {
-                const element = document.getElementById('dttSheet');
-                const filename = "{{ pdf_filename }}";
-                const opt = {
-                    margin: 5,
-                    filename: filename,
-                    image: { type: 'jpeg', quality: 0.98 },
-                    html2canvas: { scale: 2, useCORS: true },
-                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-                };
+                if (!cachedPdfFile) {
+                    await buildPdf();
+                }
 
-                const pdfBlob = await html2pdf().set(opt).from(element).outputPdf('blob');
-                const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
-
-                if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+                // 1. Mobile Native Share (sends actual PDF file directly to WhatsApp)
+                if (navigator.canShare && navigator.canShare({ files: [cachedPdfFile] })) {
                     await navigator.share({
-                        files: [pdfFile],
-                        title: filename,
+                        files: [cachedPdfFile],
+                        title: pdfFilename,
                         text: "Nota di Consegna DTT - {{ client.name }}"
                     });
-                } else {
-                    const url = URL.createObjectURL(pdfBlob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = filename;
-                    a.click();
-                    URL.revokeObjectURL(url);
+                    return;
+                }
 
-                    const waChatUrl = "{{ wa_chat_url|safe }}";
-                    if (waChatUrl) {
-                        window.open(waChatUrl, '_blank');
-                    }
+                // 2. Desktop Fallback: Download PDF + Open WhatsApp chat
+                const url = URL.createObjectURL(cachedPdfBlob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = pdfFilename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                if (waChatUrl) {
+                    window.location.href = waChatUrl;
+                } else {
+                    alert("PDF scaricato! Inserisci il numero di telefono del cliente per aprire direttamente WhatsApp.");
                 }
             } catch (err) {
-                console.error(err);
+                if (err.name !== 'AbortError') {
+                    alert("Errore PDF: " + err.message);
+                }
             } finally {
-                btn.textContent = oldText;
-                btn.disabled = false;
+                btn.textContent = '💬 Invia PDF su WhatsApp';
             }
         }
     </script>
