@@ -617,7 +617,7 @@ def download_dtt_pdf():
         "P.IVA 05866080657  C.F. 05866080657\n"
         "Tel & Fax 089.876985",
         border=1,
-        align="C"
+        align="L"
     )
 
     pdf.set_xy(90, 8)
