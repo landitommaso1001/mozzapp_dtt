@@ -93,7 +93,7 @@ def dashboard():
                     f"*Data:* {euro_dt}\n"
                     f"*Merce Consegnata (DTT):*\n" + "\n".join(lines)
                 )
-                wa_url = f"https://wa.me{wa_phone}?text={urllib.parse.quote(msg)}"
+                wa_url = f"https://wa.me/{wa_phone}?text={urllib.parse.quote(msg)}"
                 wa_client_name = last_delivery.client.name
 
     return render_template(
@@ -384,7 +384,7 @@ def print_dtt():
             f"*Totale {g1_title}:* {tot_g1:.2f} Kg\n"
             f"*Totale {g2_title}:* {tot_g2:.2f} Kg"
         )
-        wa_dtt_url = f"https://wa.me{wa_phone}?text={urllib.parse.quote(wa_message)}"
+        wa_dtt_url = f"https://wa.me/{wa_phone}?text={urllib.parse.quote(wa_message)}"
 
     return render_template(
         "dtt_print.html",
