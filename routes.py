@@ -616,15 +616,16 @@ def download_dtt_pdf():
         "84010 TRAMONTI (SA)\n"
         "P.IVA 05866080657  C.F. 05866080657\n"
         "Tel & Fax 089.876985",
-        border=1
+        border=1,
+        align="C"
     )
 
     pdf.set_xy(90, 8)
-    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_font("Helvetica", "B", 8.5)
     pdf.cell(110, 12.6, "NOTA DI CONSEGNA TENTATA VENDITA (D.P.R.472 del 14.08.1996)", border=1, align="C")
     pdf.set_xy(90, 20.6)
     pdf.set_font("Helvetica", "B", 10)
-    pdf.cell(110, 12.6, f"  Mese di {month_name}          Anno {year}          N.{doc_number}", border=1, align="L")
+    pdf.cell(110, 12.6, f"Mese di {month_name}          Anno {year}          N.{doc_number}", border=1, align="C")
 
     # Client Boxes
     pdf.set_xy(10, 33.2)
