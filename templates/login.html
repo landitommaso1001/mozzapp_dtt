@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - Caseificio Vicedomini DTT</title>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; background: #f1f5f9; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 16px; }
+        .card { background: white; padding: 28px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); width: 100%; max-width: 380px; border-top: 4px solid #0284c7; }
+        h2 { margin: 0 0 6px; color: #0f172a; font-size: 20px; }
+        p { margin: 0 0 20px; color: #64748b; font-size: 13px; }
+        label { display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px; }
+        input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 16px; margin-bottom: 16px; }
+        button { width: 100%; padding: 12px; background: #0284c7; color: white; border: none; border-radius: 6px; font-size: 15px; font-weight: 700; cursor: pointer; }
+        .alert { background: #fee2e2; color: #b91c1c; padding: 10px; border-radius: 6px; font-size: 13px; margin-bottom: 14px; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h2>🧀 Caseificio Vicedomini</h2>
+        <p>Gestione Consegne & Modello DTT</p>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for cat, msg in messages %}
+                <div class="alert">{{ msg }}</div>
+            {% endfor %}
+        {% endwith %}
+        <form method="POST" action="{{ url_for('main.login') }}">
+            <label>Telefono Amministratore</label>
+            <input type="text" name="phone" placeholder="Es. 3330000000" required>
+            <label>Password</label>
+            <input type="password" name="password" required>
+            <button type="submit">Accedi</button>
+        </form>
+    </div>
+</body>
+</html>

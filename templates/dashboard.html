@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Caseificio Vicedomini - DTT & Consegne</title>
+    <style>
+        :root { --primary: #0284c7; --dark: #0f172a; --muted: #64748b; --bg: #f8fafc; --border: #e2e8f0; --green: #16a34a; --red: #dc2626; }
+        * { box-sizing: border-box; }
+        body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--dark); margin: 0; padding: 0; }
+        .topbar { background: var(--dark); color: white; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; }
+        .topbar h1 { margin: 0; font-size: 16px; }
+        .topbar a { color: #fca5a5; text-decoration: none; font-size: 13px; font-weight: 700; }
+        .nav-tabs { display: flex; overflow-x: auto; background: white; border-bottom: 1px solid var(--border); padding: 0 8px; gap: 4px; }
+        .nav-tabs a { padding: 12px 14px; text-decoration: none; color: var(--muted); font-size: 13px; font-weight: 700; white-space: nowrap; border-bottom: 3px solid transparent; }
+        .nav-tabs a.active { color: var(--primary); border-bottom-color: var(--primary); }
+        .container { max-width: 960px; margin: 0 auto; padding: 14px; }
+        .card { background: white; border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+        h3 { margin: 0 0 12px; font-size: 16px; color: var(--dark); }
+        label { display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 4px; }
+        input, select { width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 15px; background: white; }
+        .btn { display: inline-block; padding: 10px 14px; border-radius: 6px; font-size: 14px; font-weight: 700; border: none; cursor: pointer; text-decoration: none; text-align: center; }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-green { background: var(--green); color: white; }
+        .btn-red { background: var(--red); color: white; }
+        .btn-sm { padding: 6px 10px; font-size: 12px; }
+        .alert { padding: 10px 12px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; font-weight: 600; }
+        .alert-success { background: #dcfce7; color: #166534; }
+        .alert-danger { background: #fee2e2; color: #991b1b; }
+        .alert-warning { background: #fef3c7; color: #92400e; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; }
+        th { background: #f1f5f9; font-weight: 700; color: #334155; }
+        .table-wrap { overflow-x: auto; }
+        .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+        .kpi { background: white; border: 1px solid var(--border); border-radius: 8px; padding: 10px; text-align: center; }
+        .kpi small { display: block; font-size: 11px; color: var(--muted); font-weight: 700; }
+        .kpi strong { font-size: 16px; }
+        .badge { padding: 3px 7px; border-radius: 4px; font-size: 11px; font-weight: 700; }
+        .badge-unpaid { background: #fef3c7; color: #b45309; }
+        .badge-paid { background: #dcfce7; color: #15803d; }
+    </style>
+</head>
+<body>
+    <div class="topbar">
+        <h1>🧀 Vicedomini DTT</h1>
+        <a href="{{ url_for('main.logout') }}">Esci</a>
+    </div>
+
+    <div class="nav-tabs">
+        <a href="{{ url_for('main.dashboard', tab='delivery') }}" class="{% if active_tab == 'delivery' %}active{% endif %}">🚚 Registra Consegna</a>
+        <a href="{{ url_for('main.dashboard', tab='ledger') }}" class="{% if active_tab == 'ledger' %}active{% endif %}">💶 Registro & Saldi</a>
+        <a href="{{ url_for('main.dashboard', tab='dtt') }}" class="{% if active_tab == 'dtt' %}active{% endif %}">📄 Modello DTT</a>
+        <a href="{{ url_for('main.dashboard', tab='clients') }}" class="{% if active_tab == 'clients' %}active{% endif %}">🏢 Clienti</a>
+        <a href="{{ url_for('main.dashboard', tab='products') }}" class="{% if active_tab == 'products' %}active{% endif %}">🧀 Listino</a>
+    </div>
+
+    <div class="container">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for cat, msg in messages %}
+                <div class="alert alert-{{ cat }}">{{ msg }}</div>
+            {% endfor %}
+        {% endwith %}
+
+        {% if wa_url %}
+        <div class="card" style="border-left: 4px solid var(--green); background: #f0fdf4;">
+            <div style="font-weight: 700; margin-bottom: 8px; color: #166534;">✅ Consegna registrata per {{ wa_client_name }}!</div>
+            <a href="{{ wa_url }}" target="_blank" class="btn btn-green" style="width: 100%;">💬 Invia Copia DTT su WhatsApp</a>
+        </div>
+        {% endif %}
+        <!-- TAB 1: DIRECT CONSEGNATO ENTRY -->
+        {% if active_tab == 'delivery' %}
+        <div class="card">
+            <h3>🚚 Nuova Consegna (Stato: Consegnato)</h3>
+            {% if not clients %}
+                <p style="font-size: 13px; color: var(--muted);">Nessun cliente registrato. Vai nella scheda <strong>Clienti</strong> per aggiungere un Ristorante o Alimentari.</p>
+            {% else %}
+            <form method="POST" action="{{ url_for('main.add_delivery') }}">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+                    <div>
+                        <label>Cliente (Ristorante / Alimentari)</label>
+                        <select name="client_id" required>
+                            <option value="">-- Seleziona Cliente --</option>
+                            {% for c in clients %}
+                                <option value="{{ c.id }}">{{ c.name }} ({{ c.category }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label>Data Consegna</label>
+                        <input type="date" name="delivery_date" value="{{ today_iso }}" required>
+                    </div>
+                </div>
+
+                <div class="table-wrap" style="margin-bottom: 12px;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Prodotto</th>
+                                <th style="width: 110px;">Kg Reali<br><small style="font-weight:400;">(Da Pagare)</small></th>
+                                <th style="width: 110px;">Kg DTT<br><small style="font-weight:400;">(Dichiarati)</small></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for p in active_products %}
+                            <tr>
+                                <td>
+                                    <strong>{{ p.name }}</strong><br>
+                                    <small style="color: var(--muted);">Rist: €{{"%.2f"|format(p.price_ristorante)}} | Alim: €{{"%.2f"|format(p.price_alimentari)}} | Spec: €{{"%.2f"|format(p.price_special)}}</small>
+                                </td>
+                                <td><input type="number" step="0.01" min="0" name="real_kg_{{ p.id }}" placeholder="0.00"></td>
+                                <td><input type="number" step="0.01" min="0" name="dtt_kg_{{ p.id }}" placeholder="= Reali"></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                <div style="margin-bottom: 12px;">
+                    <label>Note (opzionale)</label>
+                    <input type="text" name="notes" placeholder="Es. Consegna mattutina">
+                </div>
+
+                <button type="submit" class="btn btn-primary" style="width: 100%;">✅ Salva come Consegnato</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- TAB 2: DUAL LEDGER & PAYMENTS -->
+        {% if active_tab == 'ledger' %}
+        <div class="kpi-grid">
+            <div class="kpi"><small>TOTALE REALE</small><strong>€ {{ "%.2f"|format(total_real_all) }}</strong></div>
+            <div class="kpi"><small>DA SALDARE</small><strong style="color: #b45309;">€ {{ "%.2f"|format(total_unpaid) }}</strong></div>
+            <div class="kpi"><small>SALDATO</small><strong style="color: var(--green);">€ {{ "%.2f"|format(total_paid) }}</strong></div>
+        </div>
+
+        <div class="card">
+            <form method="GET" action="{{ url_for('main.dashboard') }}" style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-bottom: 12px;">
+                <input type="hidden" name="tab" value="ledger">
+                <select name="client_id">
+                    <option value="">Tutti i Clienti</option>
+                    {% for c in clients %}
+                        <option value="{{ c.id }}" {% if filter_client_id == c.id|string %}selected{% endif %}>{{ c.name }}</option>
+                    {% endfor %}
+                </select>
+                <select name="payment">
+                    <option value="">Tutti gli Stati</option>
+                    <option value="Da Saldare" {% if filter_payment == 'Da Saldare' %}selected{% endif %}>Da Saldare</option>
+                    <option value="Saldato" {% if filter_payment == 'Saldato' %}selected{% endif %}>Saldato</option>
+                </select>
+                <button type="submit" class="btn btn-primary">Filtra</button>
+            </form>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Data / Cliente</th>
+                            <th>Dettaglio (Reale vs DTT)</th>
+                            <th>Totale Reale</th>
+                            <th>Stato / Azioni</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for d in deliveries %}
+                        <tr>
+                            <td>
+                                <strong>{{ d.date|euro_date }}</strong><br>
+                                {{ d.client.name }}
+                            </td>
+                            <td>
+                                {% for it in d.items %}
+                                    <div>{{ it.product_name }}: <strong>{{ "%.2f"|format(it.real_kg) }} Kg</strong> Reali <span style="color:var(--muted);">(DTT: {{ "%.2f"|format(it.dtt_kg) }} Kg)</span></div>
+                                {% endfor %}
+                            </td>
+                            <td><strong>€ {{ "%.2f"|format(d.total_real_amount) }}</strong></td>
+                            <td>
+                                {% if d.payment_status == 'Da Saldare' %}
+                                    <span class="badge badge-unpaid">Da Saldare</span>
+                                    <form method="POST" action="{{ url_for('main.mark_paid', delivery_id=d.id) }}" style="margin-top:4px;">
+                                        <button type="submit" class="btn btn-green btn-sm">💶 Salda</button>
+                                    </form>
+                                {% else %}
+                                    <span class="badge badge-paid">Saldato</span>
+                                {% endif %}
+                                <form method="POST" action="{{ url_for('main.delete_delivery', delivery_id=d.id) }}" onsubmit="return confirm('Eliminare questa consegna?');" style="margin-top:4px;">
+                                    <button type="submit" class="btn btn-red btn-sm">🗑️</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="4" style="text-align:center; color:var(--muted);">Nessuna consegna trovata.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+        <!-- TAB 3: MONTHLY DTT GENERATOR -->
+        {% if active_tab == 'dtt' %}
+        <div class="card">
+            <h3>📄 Genera & Stampa Modello DTT Mensile</h3>
+            <form method="GET" action="{{ url_for('main.print_dtt') }}" target="_blank">
+                <div style="margin-bottom: 10px;">
+                    <label>Seleziona Cliente</label>
+                    <select name="client_id" required>
+                        <option value="">-- Scegli Cliente --</option>
+                        {% for c in clients %}
+                            <option value="{{ c.id }}">{{ c.name }} — {{ c.address }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 14px;">
+                    <div>
+                        <label>Mese</label>
+                        <select name="month">
+                            {% set mesi = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'] %}
+                            {% for m in range(1, 13) %}
+                                <option value="{{ m }}" {% if m == current_month %}selected{% endif %}>{{ mesi[m-1] }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label>Anno</label>
+                        <input type="number" name="year" value="{{ current_year }}" required>
+                    </div>
+                    <div>
+                        <label>Numero Doc. (N.)</label>
+                        <input type="text" name="doc_number" value="107" required>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width: 100%;">🖨️ Apri Modello DTT (Stampa / PDF / WhatsApp)</button>
+            </form>
+        </div>
+        {% endif %}
+
+        <!-- TAB 4: CLIENTS MANAGEMENT -->
+        {% if active_tab == 'clients' %}
+        <div class="card">
+            <h3>➕ Nuovo Cliente (Ristorante / Alimentari)</h3>
+            <form method="POST" action="{{ url_for('main.add_client') }}">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
+                    <div><label>Ragione Sociale / Nome</label><input type="text" name="name" required></div>
+                    <div><label>Telefono (per WhatsApp)</label><input type="text" name="phone" placeholder="Es. 3331234567"></div>
+                </div>
+                <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-bottom: 10px;">
+                    <div><label>Luogo di Consegna (Indirizzo Fisso DTT)</label><input type="text" name="address" placeholder="Via Roma 10, Maiori (SA)" required></div>
+                    <div>
+                        <label>Categoria Listino</label>
+                        <select name="category">
+                            <option value="Ristorante">Ristorante</option>
+                            <option value="Alimentari">Alimentari</option>
+                            <option value="Special">Special</option>
+                        </select>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-green">Salva Cliente</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3>🏢 Elenco Clienti Registrati</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>Nome</th><th>Telefono</th><th>Indirizzo DTT</th><th>Categoria</th><th>Azioni</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for c in clients %}
+                        <tr>
+                            <form method="POST" action="{{ url_for('main.update_client', client_id=c.id) }}">
+                                <td><input type="text" name="name" value="{{ c.name }}" required></td>
+                                <td><input type="text" name="phone" value="{{ c.phone }}"></td>
+                                <td><input type="text" name="address" value="{{ c.address }}" required></td>
+                                <td>
+                                    <select name="category">
+                                        <option value="Ristorante" {% if c.category == 'Ristorante' %}selected{% endif %}>Ristorante</option>
+                                        <option value="Alimentari" {% if c.category == 'Alimentari' %}selected{% endif %}>Alimentari</option>
+                                        <option value="Special" {% if c.category == 'Special' %}selected{% endif %}>Special</option>
+                                    </select>
+                                </td>
+                                <td style="white-space: nowrap;">
+                                    <button type="submit" class="btn btn-primary btn-sm">💾</button>
+                            </form>
+                                    <form method="POST" action="{{ url_for('main.delete_client', client_id=c.id) }}" onsubmit="return confirm('Eliminare {{ c.name }}?');" style="display:inline;">
+                                        <button type="submit" class="btn btn-red btn-sm">🗑️</button>
+                                    </form>
+                                </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+        <!-- TAB 5: PRODUCT CATALOG & CATEGORY PRICES -->
+        {% if active_tab == 'products' %}
+        <div class="card">
+            <h3>➕ Aggiungi Prodotto al Listino</h3>
+            <form method="POST" action="{{ url_for('main.add_product') }}">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 10px;">
+                    <div><label>Nome Prodotto</label><input type="text" name="name" placeholder="Es. Treccia" required></div>
+                    <div><label>Prezzo Ristorante (€/Kg)</label><input type="number" step="0.01" name="price_ristorante" required></div>
+                    <div><label>Prezzo Alimentari (€/Kg)</label><input type="number" step="0.01" name="price_alimentari" required></div>
+                    <div><label>Prezzo Special (€/Kg)</label><input type="number" step="0.01" name="price_special" required></div>
+                    <div>
+                        <label>Colonna DTT</label>
+                        <select name="dtt_group">
+                            <option value="G1">Colonna 1 (Fior di Latte / Provola)</option>
+                            <option value="G2">Colonna 2 (Ricotta)</option>
+                        </select>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-green">Aggiungi Prodotto</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3>🧀 Gestione Listino & Prezzi per Categoria</h3>
+            <form method="POST" action="{{ url_for('main.save_all_products') }}">
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Prodotto</th>
+                                <th>Ristorante (€)</th>
+                                <th>Alimentari (€)</th>
+                                <th>Special (€)</th>
+                                <th>Colonna DTT</th>
+                                <th>Attivo</th>
+                                <th>Elimina</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for p in products %}
+                            <tr>
+                                <td><input type="text" name="name_{{ p.id }}" value="{{ p.name }}" required></td>
+                                <td><input type="number" step="0.01" name="rist_{{ p.id }}" value="{{ '%.2f'|format(p.price_ristorante) }}"></td>
+                                <td><input type="number" step="0.01" name="alim_{{ p.id }}" value="{{ '%.2f'|format(p.price_alimentari) }}"></td>
+                                <td><input type="number" step="0.01" name="spec_{{ p.id }}" value="{{ '%.2f'|format(p.price_special) }}"></td>
+                                <td>
+                                    <select name="group_{{ p.id }}">
+                                        <option value="G1" {% if p.dtt_group == 'G1' %}selected{% endif %}>Col. 1 (Latticini)</option>
+                                        <option value="G2" {% if p.dtt_group == 'G2' %}selected{% endif %}>Col. 2 (Ricotta)</option>
+                                    </select>
+                                </td>
+                                <td style="text-align:center;"><input type="checkbox" name="avail_{{ p.id }}" value="1" {% if p.available %}checked{% endif %} style="width:auto;"></td>
+                                <td>
+                                    <button type="submit" formaction="{{ url_for('main.delete_product', product_id=p.id) }}" formmethod="POST" class="btn btn-red btn-sm" onclick="return confirm('Eliminare {{ p.name }}?');">🗑️</button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div style="margin-top: 12px; text-align: right;">
+                    <button type="submit" class="btn btn-primary">💾 Salva Listino</button>
+                </div>
+            </form>
+        </div>
+        {% endif %}
+    </div>
+</body>
+</html>
