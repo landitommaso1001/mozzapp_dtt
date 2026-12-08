@@ -139,6 +139,34 @@
             <div class="kpi"><small>SALDATO</small><strong style="color: var(--green);">€ {{ "%.2f"|format(total_paid) }}</strong></div>
         </div>
 
+        {% if not filter_client_id and client_subtotals %}
+        <div class="card" style="padding: 12px;">
+            <h3 style="margin-bottom: 8px; font-size: 14px;">📊 Riepilogo Saldi per Cliente</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Cliente</th>
+                            <th>Totale Reale</th>
+                            <th>Da Saldare</th>
+                            <th>Saldato</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for cs in client_subtotals %}
+                        <tr>
+                            <td><strong>{{ cs.name }}</strong></td>
+                            <td>€ {{ "%.2f"|format(cs.total) }}</td>
+                            <td style="color: #b45309; font-weight: 700;">€ {{ "%.2f"|format(cs.unpaid) }}</td>
+                            <td style="color: var(--green); font-weight: 700;">€ {{ "%.2f"|format(cs.paid) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
         <div class="card">
             <form method="GET" action="{{ url_for('main.dashboard') }}" style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-bottom: 12px;">
                 <input type="hidden" name="tab" value="ledger">

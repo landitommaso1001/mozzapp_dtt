@@ -67,11 +67,25 @@ def dashboard():
 
     deliveries = query.order_by(DeliveryLog.date.desc(), DeliveryLog.id.desc()).all()
 
-    # Financial totals calculated strictly on Real Delivered Kg
-    all_logs = DeliveryLog.query.all()
-    total_real_all = sum(d.total_real_amount for d in all_logs)
-    total_paid = sum(d.total_real_amount for d in all_logs if d.payment_status == "Saldato")
-    total_unpaid = sum(d.total_real_amount for d in all_logs if d.payment_status == "Da Saldare")
+    # Financial totals calculated strictly on the currently filtered deliveries
+    total_real_all = sum(d.total_real_amount for d in deliveries)
+    total_paid = sum(d.total_real_amount for d in deliveries if d.payment_status == "Saldato")
+    total_unpaid = sum(d.total_real_amount for d in deliveries if d.payment_status == "Da Saldare")
+
+    # Per-client subtotals (across all deliveries, or filtered by payment status)
+    client_subtotals = []
+    for c in clients:
+        c_logs = [d for d in deliveries if d.client_id == c.id]
+        if c_logs:
+            c_tot = sum(d.total_real_amount for d in c_logs)
+            c_unpaid = sum(d.total_real_amount for d in c_logs if d.payment_status == "Da Saldare")
+            c_paid = sum(d.total_real_amount for d in c_logs if d.payment_status == "Saldato")
+            client_subtotals.append({
+                "name": c.name,
+                "total": c_tot,
+                "unpaid": c_unpaid,
+                "paid": c_paid
+            })
 
     # Instant WhatsApp DTT copy banner right after logging a delivery
     wa_url = ""
