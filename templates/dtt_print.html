@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Nota di Consegna DTT N.{{ doc_number }} - {{ client.name }}</title>
-    <script src="https://cloudflare.com"></script>
+    <script src="https://jsdelivr.net"
+            onerror="this.onerror=null;this.src='https://unpkg.com';"></script>
     <style>
         * { box-sizing: border-box; }
         body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 14px; color: #000; background: #f1f5f9; }
@@ -137,6 +138,9 @@
         const waChatUrl = "{{ wa_chat_url|safe }}";
 
         async function buildPdf() {
+            if (typeof html2pdf === 'undefined') {
+                throw new Error("Libreria PDF non caricata");
+            }
             const element = document.getElementById('dttSheet');
             const opt = {
                 margin: 4,
