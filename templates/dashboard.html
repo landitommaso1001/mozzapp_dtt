@@ -82,7 +82,7 @@
             <form method="POST" action="{{ url_for('main.add_delivery') }}">
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
                     <div>
-                        <label>Cliente (Ristorante / Alimentari)</label>
+                        <label>Cliente</label>
                         <select name="client_id" required>
                             <option value="">-- Seleziona Cliente --</option>
                             {% for c in clients %}
@@ -110,7 +110,6 @@
                             <tr>
                                 <td>
                                     <strong>{{ p.name }}</strong><br>
-                                    <small style="color: var(--muted);">Rist: €{{"%.2f"|format(p.price_ristorante)}} | Alim: €{{"%.2f"|format(p.price_alimentari)}} | Spec: €{{"%.2f"|format(p.price_special)}}</small>
                                 </td>
                                 <td><input type="number" step="0.01" min="0" name="real_kg_{{ p.id }}" placeholder="0.00"></td>
                                 <td><input type="number" step="0.01" min="0" name="dtt_kg_{{ p.id }}" placeholder="= Reali"></td>
@@ -280,7 +279,7 @@
                     <div><label>Telefono (per WhatsApp)</label><input type="text" name="phone" placeholder="Es. 3331234567"></div>
                 </div>
                 <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-bottom: 10px;">
-                    <div><label>Luogo di Consegna (Indirizzo Fisso DTT)</label><input type="text" name="address" placeholder="Via Roma 10, Maiori (SA)" required></div>
+                    <div><label>Luogo di Consegna</label><input type="text" name="address" placeholder="Via Roma 10, Maiori (SA)" required></div>
                     <div>
                         <label>Categoria Listino</label>
                         <select name="category">
@@ -299,7 +298,7 @@
             <div class="table-wrap">
                 <table>
                     <thead>
-                        <tr><th>Nome</th><th>Telefono</th><th>Indirizzo DTT</th><th>Categoria</th><th>Azioni</th></tr>
+                        <tr><th>Nome</th><th>Telefono</th><th>Luogo di Consegna</th><th>Categoria</th><th>Azioni</th></tr>
                     </thead>
                     <tbody>
                         {% for c in clients %}
