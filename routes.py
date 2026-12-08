@@ -6,7 +6,7 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from extensions import db
 from models import Client, Product, DeliveryLog, DeliveryItem
 
-main = Blueprint("main", __name__)
+main_bp = Blueprint("main", __name__)
 
 
 def login_required(f):
@@ -18,7 +18,16 @@ def login_required(f):
     return decorated
 
 
-@main.route("/login", methods=["GET", "POST"])
+def format_wa_phone(raw_phone):
+    digits = "".join(c for c in str(raw_phone or "") if c.isdigit())
+    if len(digits) < 8:
+        return ""
+    if not digits.startswith("39") and len(digits) <= 10:
+        return "39" + digits
+    return digits
+
+
+@main_bp.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
         phone = request.form.get("phone", "").strip()
@@ -32,33 +41,28 @@ def login():
     return render_template("login.html")
 
 
-@main.route("/logout")
+@main_bp.route("/logout")
 def logout():
     session.clear()
     return redirect(url_for("main.login"))
 
 
-@main.route("/", methods=["GET"])
+@main_bp.route("/", methods=["GET"])
 @login_required
 def dashboard():
-    active_tab = request.args.get("tab", "deliveries")
+    active_tab = request.args.get("tab", "delivery")
     filter_client_id = request.args.get("client_id", "")
-    filter_payment = request.args.get("payment_status", "")
-    filter_date_from = request.args.get("date_from", "")
-    filter_date_to = request.args.get("date_to", "")
+    filter_payment = request.args.get("payment", "")
 
     clients = Client.query.order_by(Client.name.asc()).all()
     products = Product.query.order_by(Product.name.asc()).all()
+    active_products = [p for p in products if p.available]
 
     query = DeliveryLog.query
     if filter_client_id and filter_client_id.isdigit():
         query = query.filter_by(client_id=int(filter_client_id))
-    if filter_payment:
+    if filter_payment in ("Da Saldare", "Saldato"):
         query = query.filter_by(payment_status=filter_payment)
-    if filter_date_from:
-        query = query.filter(DeliveryLog.date >= filter_date_from)
-    if filter_date_to:
-        query = query.filter(DeliveryLog.date <= filter_date_to)
 
     deliveries = query.order_by(DeliveryLog.date.desc(), DeliveryLog.id.desc()).all()
 
@@ -68,35 +72,49 @@ def dashboard():
     total_paid = sum(d.total_real_amount for d in all_logs if d.payment_status == "Saldato")
     total_unpaid = sum(d.total_real_amount for d in all_logs if d.payment_status == "Da Saldare")
 
-    # Summary totals across filtered view (Real Kg vs DDT Kg)
-    filtered_real_kg = 0.0
-    filtered_dtt_kg = 0.0
-    filtered_amount = 0.0
-    for d in deliveries:
-        filtered_amount += d.total_real_amount
-        for item in d.items:
-            filtered_real_kg += item.real_kg
-            filtered_dtt_kg += item.dtt_kg
+    # Instant WhatsApp DTT copy banner right after logging a delivery
+    wa_url = ""
+    wa_client_name = ""
+    last_id = request.args.get("wa_delivery_id", "")
+    if last_id and last_id.isdigit():
+        last_delivery = DeliveryLog.query.get(int(last_id))
+        if last_delivery and last_delivery.client:
+            wa_phone = format_wa_phone(last_delivery.client.phone)
+            if wa_phone:
+                try:
+                    euro_dt = datetime.strptime(last_delivery.date, "%Y-%m-%d").strftime("%d.%m.%Y")
+                except ValueError:
+                    euro_dt = last_delivery.date
+                lines = [f"- {it.product_name}: {it.dtt_kg:.2f} Kg" for it in last_delivery.items if it.dtt_kg > 0]
+                msg = (
+                    f"*EREDI DI MANZI CATERINA S.N.C. - Copia DTT*\n"
+                    f"*Cliente:* {last_delivery.client.name}\n"
+                    f"*Luogo di consegna:* {last_delivery.client.address}\n"
+                    f"*Data:* {euro_dt}\n"
+                    f"*Merce Consegnata (DTT):*\n" + "\n".join(lines)
+                )
+                wa_url = f"https://wa.me{wa_phone}?text={urllib.parse.quote(msg)}"
+                wa_client_name = last_delivery.client.name
 
     return render_template(
         "dashboard.html",
         active_tab=active_tab,
         clients=clients,
         products=products,
+        active_products=active_products,
         deliveries=deliveries,
         today_iso=date.today().strftime("%Y-%m-%d"),
+        current_year=date.today().year,
+        current_month=date.today().month,
         filter_client_id=filter_client_id,
         filter_payment=filter_payment,
-        filter_date_from=filter_date_from,
-        filter_date_to=filter_date_to,
         total_real_all=total_real_all,
         total_paid=total_paid,
         total_unpaid=total_unpaid,
-        filtered_real_kg=filtered_real_kg,
-        filtered_dtt_kg=filtered_dtt_kg,
-        filtered_amount=filtered_amount
+        wa_url=wa_url,
+        wa_client_name=wa_client_name
     )
-@main.route("/delivery/add", methods=["POST"])
+@main_bp.route("/delivery/add", methods=["POST"])
 @login_required
 def add_delivery():
     client_id = request.form.get("client_id", "")
@@ -105,7 +123,7 @@ def add_delivery():
 
     if not client_id.isdigit():
         flash("Seleziona un cliente valido.", "danger")
-        return redirect(url_for("main.dashboard", tab="deliveries"))
+        return redirect(url_for("main.dashboard", tab="delivery"))
 
     client = Client.query.get_or_404(int(client_id))
     products = Product.query.filter_by(available=True).all()
@@ -139,7 +157,7 @@ def add_delivery():
 
     if not items_to_add:
         flash("Inserisci almeno una quantità (Kg Reali o Kg DTT).", "danger")
-        return redirect(url_for("main.dashboard", tab="deliveries"))
+        return redirect(url_for("main.dashboard", tab="delivery"))
 
     count_today = DeliveryLog.query.filter_by(date=delivery_date).count()
     date_tag = datetime.strptime(delivery_date, "%Y-%m-%d").strftime("%d.%m.%Y")
@@ -159,29 +177,29 @@ def add_delivery():
     db.session.commit()
 
     flash(f"Consegna {code} registrata per {client.name} (€ {total_real_amount:.2f} reali).", "success")
-    return redirect(url_for("main.dashboard", tab="deliveries"))
+    return redirect(url_for("main.dashboard", tab="delivery", wa_delivery_id=new_log.id))
 
 
-@main.route("/delivery/toggle-paid/<int:delivery_id>", methods=["POST"])
+@main_bp.route("/delivery/pay/<int:delivery_id>", methods=["POST"])
 @login_required
-def toggle_paid(delivery_id):
+def mark_paid(delivery_id):
     log = DeliveryLog.query.get_or_404(delivery_id)
-    log.payment_status = "Saldato" if log.payment_status == "Da Saldare" else "Da Saldare"
+    log.payment_status = "Saldato"
     db.session.commit()
-    flash(f"Stato pagamento {log.code} aggiornato: {log.payment_status}.", "success")
-    return redirect(url_for("main.dashboard", tab="deliveries"))
+    flash(f"Consegna {log.code} segnata come Saldato.", "success")
+    return redirect(url_for("main.dashboard", tab="ledger"))
 
 
-@main.route("/delivery/delete/<int:delivery_id>", methods=["POST"])
+@main_bp.route("/delivery/delete/<int:delivery_id>", methods=["POST"])
 @login_required
 def delete_delivery(delivery_id):
     log = DeliveryLog.query.get_or_404(delivery_id)
     db.session.delete(log)
     db.session.commit()
     flash(f"Consegna {log.code} eliminata.", "warning")
-    return redirect(url_for("main.dashboard", tab="deliveries"))
+    return redirect(url_for("main.dashboard", tab="ledger"))
 # ================= CLIENT MANAGEMENT =================
-@main.route("/client/add", methods=["POST"])
+@main_bp.route("/client/add", methods=["POST"])
 @login_required
 def add_client():
     name = request.form.get("name", "").strip()
@@ -199,7 +217,7 @@ def add_client():
     return redirect(url_for("main.dashboard", tab="clients"))
 
 
-@main.route("/client/update/<int:client_id>", methods=["POST"])
+@main_bp.route("/client/update/<int:client_id>", methods=["POST"])
 @login_required
 def update_client(client_id):
     client = Client.query.get_or_404(client_id)
@@ -212,7 +230,7 @@ def update_client(client_id):
     return redirect(url_for("main.dashboard", tab="clients"))
 
 
-@main.route("/client/delete/<int:client_id>", methods=["POST"])
+@main_bp.route("/client/delete/<int:client_id>", methods=["POST"])
 @login_required
 def delete_client(client_id):
     client = Client.query.get_or_404(client_id)
@@ -223,13 +241,13 @@ def delete_client(client_id):
 
 
 # ================= PRODUCT LIST MANAGEMENT =================
-@main.route("/product/add", methods=["POST"])
+@main_bp.route("/product/add", methods=["POST"])
 @login_required
 def add_product():
     name = request.form.get("name", "").strip()
-    p_rist = float(request.form.get("price_ristorante", 0) or 0)
-    p_alim = float(request.form.get("price_alimentari", 0) or 0)
-    p_spec = float(request.form.get("price_special", 0) or 0)
+    p_rist = float(request.form.get("price_ristorante", "0").replace(",", ".") or 0)
+    p_alim = float(request.form.get("price_alimentari", "0").replace(",", ".") or 0)
+    p_spec = float(request.form.get("price_special", "0").replace(",", ".") or 0)
     dtt_group = request.form.get("dtt_group", "G1")
 
     if not name:
@@ -253,7 +271,7 @@ def add_product():
     return redirect(url_for("main.dashboard", tab="products"))
 
 
-@main.route("/product/save-all", methods=["POST"])
+@main_bp.route("/product/save-all", methods=["POST"])
 @login_required
 def save_all_products():
     products = Product.query.all()
@@ -261,9 +279,9 @@ def save_all_products():
         new_name = request.form.get(f"name_{p.id}", "").strip()
         if new_name:
             p.name = new_name
-        p.price_ristorante = float(request.form.get(f"rist_{p.id}", 0) or 0)
-        p.price_alimentari = float(request.form.get(f"alim_{p.id}", 0) or 0)
-        p.price_special = float(request.form.get(f"spec_{p.id}", 0) or 0)
+        p.price_ristorante = float(request.form.get(f"rist_{p.id}", "0").replace(",", ".") or 0)
+        p.price_alimentari = float(request.form.get(f"alim_{p.id}", "0").replace(",", ".") or 0)
+        p.price_special = float(request.form.get(f"spec_{p.id}", "0").replace(",", ".") or 0)
         p.dtt_group = request.form.get(f"group_{p.id}", p.dtt_group)
         p.available = (request.form.get(f"avail_{p.id}") == "1")
     db.session.commit()
@@ -271,7 +289,7 @@ def save_all_products():
     return redirect(url_for("main.dashboard", tab="products"))
 
 
-@main.route("/product/delete/<int:product_id>", methods=["POST"])
+@main_bp.route("/product/delete/<int:product_id>", methods=["POST"])
 @login_required
 def delete_product(product_id):
     prod = Product.query.get_or_404(product_id)
@@ -279,16 +297,14 @@ def delete_product(product_id):
     db.session.commit()
     flash(f"Prodotto '{prod.name}' rimosso dal listino.", "warning")
     return redirect(url_for("main.dashboard", tab="products"))
-
-
 # ================= OFFICIAL MONTHLY DTT FORM & WHATSAPP =================
-@main.route("/dtt/print", methods=["GET"])
+@main_bp.route("/dtt/print", methods=["GET"])
 @login_required
-def dtt_print():
+def print_dtt():
     client_id = request.args.get("client_id", "")
     year = int(request.args.get("year", date.today().year))
     month = int(request.args.get("month", date.today().month))
-    doc_number = request.args.get("doc_number", "").strip()
+    doc_number = request.args.get("doc_number", "107").strip()
     plate = request.args.get("plate", "FM 119 NV").strip()
 
     if not client_id.isdigit():
@@ -324,6 +340,11 @@ def dtt_print():
             else:
                 daily_map[day_num]["g1"] += item.dtt_kg
 
+    g1_names = [p.name.upper() for p in Product.query.filter_by(dtt_group="G1").all()]
+    g2_names = [p.name.upper() for p in Product.query.filter_by(dtt_group="G2").all()]
+    g1_title = " / ".join(g1_names) if g1_names else "FIOR DI LATTE / PROVOLA"
+    g2_title = " / ".join(g2_names) if g2_names else "RICOTTA"
+
     rows = []
     tot_g1 = 0.0
     tot_g2 = 0.0
@@ -343,30 +364,27 @@ def dtt_print():
         if g1_v > 0 or g2_v > 0:
             parts = []
             if g1_v > 0:
-                parts.append(f"Fior di Latte/Provola: {g1_v:.2f} Kg")
+                parts.append(f"{g1_title}: {g1_v:.2f} Kg")
             if g2_v > 0:
-                parts.append(f"Ricotta: {g2_v:.2f} Kg")
+                parts.append(f"{g2_title}: {g2_v:.2f} Kg")
             daily_summary_lines.append(f"• {d:02d}/{month:02d}/{year}: " + " | ".join(parts))
 
     # Build WhatsApp direct link for sending DTT copy
-    wa_url = ""
-    if client.phone:
-        digits = "".join(c for c in client.phone if c.isdigit())
-        if len(digits) >= 8:
-            if not digits.startswith("39") and len(digits) <= 10:
-                digits = "39" + digits
-            days_block = "\n".join(daily_summary_lines) if daily_summary_lines else "Nessuna consegna registrata."
-            wa_message = (
-                f"*EREDI DI MANZI CATERINA S.N.C.*\n"
-                f"*NOTA DI CONSEGNA TENTATA VENDITA (D.P.R. 472/96)*\n"
-                f"*Mese:* {month_name} {year} {('N.' + doc_number) if doc_number else ''}\n"
-                f"*Cliente:* {client.name}\n"
-                f"*Luogo di consegna:* {client.address}\n\n"
-                f"*Riepilogo Consegne (Kg):*\n{days_block}\n\n"
-                f"*Totale Fior di Latte/Provola:* {tot_g1:.2f} Kg\n"
-                f"*Totale Ricotta:* {tot_g2:.2f} Kg"
-            )
-            wa_url = f"https://wa.me{digits}?text={urllib.parse.quote(wa_message)}"
+    wa_dtt_url = ""
+    wa_phone = format_wa_phone(client.phone)
+    if wa_phone:
+        days_block = "\n".join(daily_summary_lines) if daily_summary_lines else "Nessuna consegna registrata."
+        wa_message = (
+            f"*EREDI DI MANZI CATERINA S.N.C.*\n"
+            f"*NOTA DI CONSEGNA TENTATA VENDITA (D.P.R. 472/96)*\n"
+            f"*Mese:* {month_name} {year} {('N.' + doc_number) if doc_number else ''}\n"
+            f"*Cliente:* {client.name}\n"
+            f"*Luogo di consegna:* {client.address}\n\n"
+            f"*Riepilogo Consegne (Kg):*\n{days_block}\n\n"
+            f"*Totale {g1_title}:* {tot_g1:.2f} Kg\n"
+            f"*Totale {g2_title}:* {tot_g2:.2f} Kg"
+        )
+        wa_dtt_url = f"https://wa.me{wa_phone}?text={urllib.parse.quote(wa_message)}"
 
     return render_template(
         "dtt_print.html",
@@ -376,8 +394,10 @@ def dtt_print():
         year=year,
         doc_number=doc_number,
         plate=plate,
+        g1_title=g1_title,
+        g2_title=g2_title,
         rows=rows,
         tot_g1=f"{tot_g1:.2f}".replace(".", ","),
         tot_g2=f"{tot_g2:.2f}".replace(".", ","),
-        wa_url=wa_url
+        wa_dtt_url=wa_dtt_url
     )
