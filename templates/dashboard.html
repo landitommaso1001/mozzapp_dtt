@@ -409,5 +409,13 @@
         </div>
         {% endif %}
     </div>
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            const activeTab = document.querySelector(".nav-tabs a.active");
+            if (activeTab) {
+                activeTab.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
+            }
+        });
+    </script>
 </body>
 </html>
