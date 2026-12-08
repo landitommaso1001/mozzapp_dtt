@@ -80,8 +80,8 @@
                 <p style="font-size: 13px; color: var(--muted);">Nessun cliente registrato. Vai nella scheda <strong>Clienti</strong> per aggiungere un Ristorante o Alimentari.</p>
             {% else %}
             <form method="POST" action="{{ url_for('main.add_delivery') }}">
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
-                    <div>
+                <div class="grid-responsive" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+                    <div style="min-width: 0;">
                         <label>Cliente</label>
                         <select name="client_id" required>
                             <option value="">-- Seleziona Cliente --</option>
@@ -90,7 +90,7 @@
                             {% endfor %}
                         </select>
                     </div>
-                    <div>
+                    <div style="min-width: 0;">
                         <label>Data Consegna</label>
                         <input type="date" name="delivery_date" value="{{ today_iso }}" required>
                     </div>
