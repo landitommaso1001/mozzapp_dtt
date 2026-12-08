@@ -6,7 +6,7 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from extensions import db
 from models import Client, Product, DeliveryLog, DeliveryItem
 
-main_bp = Blueprint("main_bp", __name__)
+main_bp = Blueprint("main", __name__)
 
 
 def login_required(f):
