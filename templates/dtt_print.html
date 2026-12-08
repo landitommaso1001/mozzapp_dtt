@@ -60,7 +60,7 @@
                 <div class="doc-meta">
                     <span>Mese di {{ month_name }}</span>
                     <span>Anno {{ year }}</span>
-                    <span>N.{{ doc_number }}</span>
+                    <span id="docNumberDisplay">N.{{ doc_number }}</span>
                 </div>
             </div>
         </div>
@@ -143,7 +143,7 @@
         async function prefetchPdf() {
             const docNum = encodeURIComponent(document.getElementById('liveDocInput').value || '');
             const livePlate = encodeURIComponent(document.getElementById('livePlateInput').value || '');
-            const pdfUrl = `/dtt/pdf?client_id={{ client.id }}&year={{ year }}&month={{ month }}&doc_number=${docNum}&plate=${livePlate}`;
+            const pdfUrl = `/dtt/pdf?client_id={{ client.id }}&year={{ year }}&month={{ month }}&doc_number=${docNum}&plate=${livePlate}&t=${Date.now()}`;
 
             const resp = await fetch(pdfUrl);
             if (!resp.ok) throw new Error("Errore generazione PDF dal server");
@@ -163,12 +163,10 @@
                 el.textContent = plateVal;
             });
 
-            // Re-fetch updated PDF in background whenever N. or Targa changes
             cachedPdfFile = null;
             prefetchPdf().catch(err => console.error(err));
         }
 
-        // Pre-fetch PDF immediately when page opens so button tap has 0ms delay
         window.addEventListener('load', () => {
             prefetchPdf().catch(err => console.error(err));
         });
@@ -180,7 +178,6 @@
                 return;
             }
 
-            // 1. Mobile Native Share (fires synchronously inside click event!)
             if (navigator.canShare && navigator.canShare({ files: [cachedPdfFile] })) {
                 navigator.share({
                     files: [cachedPdfFile],
@@ -194,7 +191,6 @@
                 return;
             }
 
-            // 2. Desktop Fallback
             downloadAndOpenWa();
         }
 

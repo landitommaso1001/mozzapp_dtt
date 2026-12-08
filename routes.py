@@ -377,7 +377,7 @@ def print_dtt():
     wa_chat_url = ""
     if wa_phone:
         wa_msg = f"Salve {client.name}, in allegato copia Nota di Consegna DTT N.{doc_number} ({month_name} {year}) - Eredi di Manzi Caterina S.N.C."
-        wa_chat_url = f"https://wa.me{wa_phone}?text={urllib.parse.quote(wa_msg)}"
+        wa_chat_url = f"https://wa.me/{wa_phone}?text={urllib.parse.quote(wa_msg)}"
 
     pdf_filename = f"DTT_{doc_number}_{client.name.replace(' ', '_')}_{month_name}_{year}.pdf"
 
@@ -621,7 +621,7 @@ def download_dtt_pdf():
     )
 
     pdf.set_xy(90, 8)
-    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.set_font("Helvetica", "B", 8)
     pdf.cell(110, 12.6, "NOTA DI CONSEGNA TENTATA VENDITA (D.P.R.472 del 14.08.1996)", border=1, align="C")
     pdf.set_xy(90, 20.6)
     pdf.set_font("Helvetica", "B", 10)
