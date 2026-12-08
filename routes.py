@@ -6,19 +6,19 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from extensions import db
 from models import Client, Product, DeliveryLog, DeliveryItem
 
-main_bp = Blueprint("main", __name__)
+main = Blueprint("main", __name__)
 
 
 def login_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
         if not session.get("logged_in"):
-            return redirect(url_for("main_bp.login"))
+            return redirect(url_for("main.login"))
         return f(*args, **kwargs)
     return decorated
 
 
-@main_bp.route("/login", methods=["GET", "POST"])
+@main.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
         phone = request.form.get("phone", "").strip()
@@ -27,18 +27,18 @@ def login():
             session.permanent = True
             session["logged_in"] = True
             session["admin_name"] = current_app.config["ADMIN_NAME"]
-            return redirect(url_for("main_bp.dashboard"))
+            return redirect(url_for("main.dashboard"))
         flash("Credenziali non valide.", "danger")
     return render_template("login.html")
 
 
-@main_bp.route("/logout")
+@main.route("/logout")
 def logout():
     session.clear()
-    return redirect(url_for("main_bp.login"))
+    return redirect(url_for("main.login"))
 
 
-@main_bp.route("/", methods=["GET"])
+@main.route("/", methods=["GET"])
 @login_required
 def dashboard():
     active_tab = request.args.get("tab", "deliveries")
@@ -96,7 +96,7 @@ def dashboard():
         filtered_dtt_kg=filtered_dtt_kg,
         filtered_amount=filtered_amount
     )
-@main_bp.route("/delivery/add", methods=["POST"])
+@main.route("/delivery/add", methods=["POST"])
 @login_required
 def add_delivery():
     client_id = request.form.get("client_id", "")
@@ -105,7 +105,7 @@ def add_delivery():
 
     if not client_id.isdigit():
         flash("Seleziona un cliente valido.", "danger")
-        return redirect(url_for("main_bp.dashboard", tab="deliveries"))
+        return redirect(url_for("main.dashboard", tab="deliveries"))
 
     client = Client.query.get_or_404(int(client_id))
     products = Product.query.filter_by(available=True).all()
@@ -139,7 +139,7 @@ def add_delivery():
 
     if not items_to_add:
         flash("Inserisci almeno una quantità (Kg Reali o Kg DTT).", "danger")
-        return redirect(url_for("main_bp.dashboard", tab="deliveries"))
+        return redirect(url_for("main.dashboard", tab="deliveries"))
 
     count_today = DeliveryLog.query.filter_by(date=delivery_date).count()
     date_tag = datetime.strptime(delivery_date, "%Y-%m-%d").strftime("%d.%m.%Y")
@@ -159,29 +159,29 @@ def add_delivery():
     db.session.commit()
 
     flash(f"Consegna {code} registrata per {client.name} (€ {total_real_amount:.2f} reali).", "success")
-    return redirect(url_for("main_bp.dashboard", tab="deliveries"))
+    return redirect(url_for("main.dashboard", tab="deliveries"))
 
 
-@main_bp.route("/delivery/toggle-paid/<int:delivery_id>", methods=["POST"])
+@main.route("/delivery/toggle-paid/<int:delivery_id>", methods=["POST"])
 @login_required
 def toggle_paid(delivery_id):
     log = DeliveryLog.query.get_or_404(delivery_id)
     log.payment_status = "Saldato" if log.payment_status == "Da Saldare" else "Da Saldare"
     db.session.commit()
     flash(f"Stato pagamento {log.code} aggiornato: {log.payment_status}.", "success")
-    return redirect(url_for("main_bp.dashboard", tab="deliveries"))
+    return redirect(url_for("main.dashboard", tab="deliveries"))
 
 
-@main_bp.route("/delivery/delete/<int:delivery_id>", methods=["POST"])
+@main.route("/delivery/delete/<int:delivery_id>", methods=["POST"])
 @login_required
 def delete_delivery(delivery_id):
     log = DeliveryLog.query.get_or_404(delivery_id)
     db.session.delete(log)
     db.session.commit()
     flash(f"Consegna {log.code} eliminata.", "warning")
-    return redirect(url_for("main_bp.dashboard", tab="deliveries"))
+    return redirect(url_for("main.dashboard", tab="deliveries"))
 # ================= CLIENT MANAGEMENT =================
-@main_bp.route("/client/add", methods=["POST"])
+@main.route("/client/add", methods=["POST"])
 @login_required
 def add_client():
     name = request.form.get("name", "").strip()
@@ -191,15 +191,15 @@ def add_client():
 
     if not name:
         flash("Il nome del cliente è obbligatorio.", "danger")
-        return redirect(url_for("main_bp.dashboard", tab="clients"))
+        return redirect(url_for("main.dashboard", tab="clients"))
 
     db.session.add(Client(name=name, phone=phone, address=address, category=category))
     db.session.commit()
     flash(f"Cliente '{name}' aggiunto.", "success")
-    return redirect(url_for("main_bp.dashboard", tab="clients"))
+    return redirect(url_for("main.dashboard", tab="clients"))
 
 
-@main_bp.route("/client/update/<int:client_id>", methods=["POST"])
+@main.route("/client/update/<int:client_id>", methods=["POST"])
 @login_required
 def update_client(client_id):
     client = Client.query.get_or_404(client_id)
@@ -209,21 +209,21 @@ def update_client(client_id):
     client.category = request.form.get("category", client.category).strip()
     db.session.commit()
     flash(f"Dati di '{client.name}' aggiornati.", "success")
-    return redirect(url_for("main_bp.dashboard", tab="clients"))
+    return redirect(url_for("main.dashboard", tab="clients"))
 
 
-@main_bp.route("/client/delete/<int:client_id>", methods=["POST"])
+@main.route("/client/delete/<int:client_id>", methods=["POST"])
 @login_required
 def delete_client(client_id):
     client = Client.query.get_or_404(client_id)
     db.session.delete(client)
     db.session.commit()
     flash(f"Cliente '{client.name}' eliminato.", "warning")
-    return redirect(url_for("main_bp.dashboard", tab="clients"))
+    return redirect(url_for("main.dashboard", tab="clients"))
 
 
 # ================= PRODUCT LIST MANAGEMENT =================
-@main_bp.route("/product/add", methods=["POST"])
+@main.route("/product/add", methods=["POST"])
 @login_required
 def add_product():
     name = request.form.get("name", "").strip()
@@ -234,11 +234,11 @@ def add_product():
 
     if not name:
         flash("Inserisci il nome del prodotto.", "danger")
-        return redirect(url_for("main_bp.dashboard", tab="products"))
+        return redirect(url_for("main.dashboard", tab="products"))
 
     if Product.query.filter_by(name=name).first():
         flash("Esiste già un prodotto con questo nome.", "danger")
-        return redirect(url_for("main_bp.dashboard", tab="products"))
+        return redirect(url_for("main.dashboard", tab="products"))
 
     db.session.add(Product(
         name=name,
@@ -250,10 +250,10 @@ def add_product():
     ))
     db.session.commit()
     flash(f"Prodotto '{name}' aggiunto al listino.", "success")
-    return redirect(url_for("main_bp.dashboard", tab="products"))
+    return redirect(url_for("main.dashboard", tab="products"))
 
 
-@main_bp.route("/product/save-all", methods=["POST"])
+@main.route("/product/save-all", methods=["POST"])
 @login_required
 def save_all_products():
     products = Product.query.all()
@@ -268,21 +268,21 @@ def save_all_products():
         p.available = (request.form.get(f"avail_{p.id}") == "1")
     db.session.commit()
     flash("Listino prodotti aggiornato con successo!", "success")
-    return redirect(url_for("main_bp.dashboard", tab="products"))
+    return redirect(url_for("main.dashboard", tab="products"))
 
 
-@main_bp.route("/product/delete/<int:product_id>", methods=["POST"])
+@main.route("/product/delete/<int:product_id>", methods=["POST"])
 @login_required
 def delete_product(product_id):
     prod = Product.query.get_or_404(product_id)
     db.session.delete(prod)
     db.session.commit()
     flash(f"Prodotto '{prod.name}' rimosso dal listino.", "warning")
-    return redirect(url_for("main_bp.dashboard", tab="products"))
+    return redirect(url_for("main.dashboard", tab="products"))
 
 
 # ================= OFFICIAL MONTHLY DTT FORM & WHATSAPP =================
-@main_bp.route("/dtt/print", methods=["GET"])
+@main.route("/dtt/print", methods=["GET"])
 @login_required
 def dtt_print():
     client_id = request.args.get("client_id", "")
@@ -293,7 +293,7 @@ def dtt_print():
 
     if not client_id.isdigit():
         flash("Seleziona un cliente per generare il modello DTT.", "warning")
-        return redirect(url_for("main_bp.dashboard", tab="dtt"))
+        return redirect(url_for("main.dashboard", tab="dtt"))
 
     client = Client.query.get_or_404(int(client_id))
     italian_months = [
