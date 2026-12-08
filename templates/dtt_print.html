@@ -2,14 +2,18 @@
 <html lang="it">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Nota di Consegna DTT N.{{ doc_number }} - {{ client.name }}</title>
+    <script src="https://cloudflare.com"></script>
     <style>
         * { box-sizing: border-box; }
-        body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 16px; color: #000; background: #f1f5f9; }
+        body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 14px; color: #000; background: #f1f5f9; }
         .toolbar { max-width: 210mm; margin: 0 auto 14px; background: white; padding: 12px; border-radius: 8px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: space-between; align-items: center; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
-        .btn { padding: 10px 16px; border-radius: 6px; font-weight: 700; font-size: 14px; text-decoration: none; border: none; cursor: pointer; }
+        .btn { padding: 10px 14px; border-radius: 6px; font-weight: 700; font-size: 13px; text-decoration: none; border: none; cursor: pointer; }
         .btn-print { background: #0284c7; color: white; }
         .btn-wa { background: #16a34a; color: white; }
+        .plate-input { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; font-weight: 700; width: 120px; }
+        .sheet-wrap { overflow-x: auto; }
         .sheet { width: 210mm; min-height: 297mm; margin: 0 auto; background: white; padding: 10mm; border: 1px solid #cbd5e1; }
         table.dtt-table { width: 100%; border-collapse: collapse; font-size: 11px; }
         table.dtt-table th, table.dtt-table td { border: 1px solid #000; padding: 3px 5px; text-align: center; }
@@ -29,16 +33,19 @@
 </head>
 <body>
     <div class="toolbar">
-        <div><strong>Modello DTT N. {{ doc_number }}</strong> — {{ client.name }}</div>
-        <div style="display: flex; gap: 8px;">
-            <button onclick="window.print()" class="btn btn-print">🖨️ Stampa / Salva PDF</button>
-            {% if wa_dtt_url %}
-                <a href="{{ wa_dtt_url }}" target="_blank" class="btn btn-wa">💬 Invia Copia su WhatsApp</a>
-            {% endif %}
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <strong>DTT N. {{ doc_number }}</strong>
+            <label style="font-size: 12px; font-weight: 700;">Targa:</label>
+            <input type="text" id="livePlateInput" class="plate-input" value="{{ plate }}" oninput="updateAllPlates(this.value)">
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button onclick="window.print()" class="btn btn-print">🖨️ Stampa</button>
+            <button onclick="shareOrDownloadPdf()" id="waPdfBtn" class="btn btn-wa">💬 Invia PDF su WhatsApp</button>
         </div>
     </div>
 
-    <div class="sheet">
+    <div class="sheet-wrap">
+    <div class="sheet" id="dttSheet">
         <div class="header-box">
             <div class="header-left">
                 <strong style="font-size: 12px;">EREDI DI MANZI CATERINA S.N.C</strong><br>
@@ -72,8 +79,8 @@
                     <th rowspan="3" style="width: 7%; writing-mode: vertical-rl; transform: rotate(180deg);">GIORNO</th>
                     <th colspan="3" style="width: 24%;">Descrizione dei beni<br><em>{{ g1_title }}</em></th>
                     <th colspan="3" style="width: 24%;">Descrizione dei beni<br><em>{{ g2_title }}</em></th>
-                    <th style="width: 13%;">Lotto</th>
-                    <th rowspan="3" style="width: 14%;">Targa automezzo</th>
+                    <th style="width: 14%;">Lotto</th>
+                    <th rowspan="3" style="width: 13%;">Targa automezzo</th>
                     <th rowspan="3" style="width: 18%;">Firma del conducente o del cessionario</th>
                 </tr>
                 <tr>
@@ -101,8 +108,8 @@
                     <td><strong>{{ r.g2 }}</strong></td>
                     <td></td>
                     <td></td>
-                    <td></td>
-                    <td>{% if r.day == 1 %}FM 119 NV{% endif %}</td>
+                    <td><strong>{{ r.lotto }}</strong></td>
+                    <td class="{% if r.plate %}active-plate-cell{% endif %}"><strong>{{ r.plate }}</strong></td>
                     <td></td>
                 </tr>
                 {% endfor %}
@@ -121,5 +128,61 @@
             </tbody>
         </table>
     </div>
+    </div>
+
+    <script>
+        function updateAllPlates(val) {
+            document.querySelectorAll('.active-plate-cell strong').forEach(el => {
+                el.textContent = val;
+            });
+        }
+
+        async function shareOrDownloadPdf() {
+            const btn = document.getElementById('waPdfBtn');
+            const oldText = btn.textContent;
+            btn.textContent = '⏳ Generazione PDF...';
+            btn.disabled = true;
+
+            try {
+                const element = document.getElementById('dttSheet');
+                const filename = "{{ pdf_filename }}";
+                const opt = {
+                    margin: 5,
+                    filename: filename,
+                    image: { type: 'jpeg', quality: 0.98 },
+                    html2canvas: { scale: 2, useCORS: true },
+                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+                };
+
+                const pdfBlob = await html2pdf().set(opt).from(element).outputPdf('blob');
+                const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
+
+                if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+                    await navigator.share({
+                        files: [pdfFile],
+                        title: filename,
+                        text: "Nota di Consegna DTT - {{ client.name }}"
+                    });
+                } else {
+                    const url = URL.createObjectURL(pdfBlob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = filename;
+                    a.click();
+                    URL.revokeObjectURL(url);
+
+                    const waChatUrl = "{{ wa_chat_url|safe }}";
+                    if (waChatUrl) {
+                        window.open(waChatUrl, '_blank');
+                    }
+                }
+            } catch (err) {
+                console.error(err);
+            } finally {
+                btn.textContent = oldText;
+                btn.disabled = false;
+            }
+        }
+    </script>
 </body>
 </html>

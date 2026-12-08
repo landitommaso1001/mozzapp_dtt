@@ -302,6 +302,8 @@ def delete_product(product_id):
 @main_bp.route("/dtt/print", methods=["GET"])
 @login_required
 def print_dtt():
+    from datetime import timedelta
+
     client_id = request.args.get("client_id", "")
     year = int(request.args.get("year", date.today().year))
     month = int(request.args.get("month", date.today().month))
@@ -326,7 +328,6 @@ def print_dtt():
         DeliveryLog.date.startswith(month_prefix)
     ).all()
 
-    # Populate 31 days strictly using DTT declared Kg (dtt_kg)
     daily_map = {d: {"g1": 0.0, "g2": 0.0} for d in range(1, 32)}
     for log in logs:
         try:
@@ -349,43 +350,36 @@ def print_dtt():
     rows = []
     tot_g1 = 0.0
     tot_g2 = 0.0
-    daily_summary_lines = []
 
     for d in range(1, 32):
         g1_v = daily_map[d]["g1"] if d <= num_days else 0.0
         g2_v = daily_map[d]["g2"] if d <= num_days else 0.0
+        has_delivery = (g1_v > 0 or g2_v > 0)
+
+        lotto_str = ""
+        row_plate = ""
+        if has_delivery and d <= num_days:
+            lotto_date = date(year, month, d) + timedelta(days=5)
+            lotto_str = lotto_date.strftime("%d.%m.%Y")
+            row_plate = plate
+
         tot_g1 += g1_v
         tot_g2 += g2_v
         rows.append({
             "day": d,
             "g1": f"{g1_v:.2f}".replace(".", ",") if g1_v > 0 else "",
             "g2": f"{g2_v:.2f}".replace(".", ",") if g2_v > 0 else "",
-            "plate": plate if d == 1 else ""
+            "lotto": lotto_str,
+            "plate": row_plate
         })
-        if g1_v > 0 or g2_v > 0:
-            parts = []
-            if g1_v > 0:
-                parts.append(f"{g1_title}: {g1_v:.2f} Kg")
-            if g2_v > 0:
-                parts.append(f"{g2_title}: {g2_v:.2f} Kg")
-            daily_summary_lines.append(f"• {d:02d}/{month:02d}/{year}: " + " | ".join(parts))
 
-    # Build WhatsApp direct link for sending DTT copy
-    wa_dtt_url = ""
     wa_phone = format_wa_phone(client.phone)
+    wa_chat_url = ""
     if wa_phone:
-        days_block = "\n".join(daily_summary_lines) if daily_summary_lines else "Nessuna consegna registrata."
-        wa_message = (
-            f"*EREDI DI MANZI CATERINA S.N.C.*\n"
-            f"*NOTA DI CONSEGNA TENTATA VENDITA (D.P.R. 472/96)*\n"
-            f"*Mese:* {month_name} {year} {('N.' + doc_number) if doc_number else ''}\n"
-            f"*Cliente:* {client.name}\n"
-            f"*Luogo di consegna:* {client.address}\n\n"
-            f"*Riepilogo Consegne (Kg):*\n{days_block}\n\n"
-            f"*Totale {g1_title}:* {tot_g1:.2f} Kg\n"
-            f"*Totale {g2_title}:* {tot_g2:.2f} Kg"
-        )
-        wa_dtt_url = f"https://wa.me/{wa_phone}?text={urllib.parse.quote(wa_message)}"
+        wa_msg = f"Salve {client.name}, in allegato copia Nota di Consegna DTT N.{doc_number} ({month_name} {year}) - Eredi di Manzi Caterina S.N.C."
+        wa_chat_url = f"https://wa.me{wa_phone}?text={urllib.parse.quote(wa_msg)}"
+
+    pdf_filename = f"DTT_{doc_number}_{client.name.replace(' ', '_')}_{month_name}_{year}.pdf"
 
     return render_template(
         "dtt_print.html",
@@ -400,7 +394,8 @@ def print_dtt():
         rows=rows,
         tot_g1=f"{tot_g1:.2f}".replace(".", ","),
         tot_g2=f"{tot_g2:.2f}".replace(".", ","),
-        wa_dtt_url=wa_dtt_url
+        wa_chat_url=wa_chat_url,
+        pdf_filename=pdf_filename
     )
 # ================= DATABASE JSON BACKUP & RESTORE =================
 @main_bp.route("/database/backup", methods=["GET"])
