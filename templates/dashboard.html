@@ -53,6 +53,7 @@
         <a href="{{ url_for('main.dashboard', tab='dtt') }}" class="{% if active_tab == 'dtt' %}active{% endif %}">📄 Modello DTT</a>
         <a href="{{ url_for('main.dashboard', tab='clients') }}" class="{% if active_tab == 'clients' %}active{% endif %}">🏢 Clienti</a>
         <a href="{{ url_for('main.dashboard', tab='products') }}" class="{% if active_tab == 'products' %}active{% endif %}">🧀 Listino</a>
+        <a href="{{ url_for('main.dashboard', tab='backup') }}" class="{% if active_tab == 'backup' %}active{% endif %}">💾 Backup</a>
     </div>
 
     <div class="container">
@@ -360,17 +361,20 @@
             </form>
         </div>
         {% endif %}
+        <!-- TAB 6: DATABASE BACKUP & RESTORE -->
+        {% if active_tab == 'backup' %}
+        <div class="card" style="border-top: 3px solid var(--primary);">
+            <h3>💾 Backup & Ripristino Database (.json)</h3>
+            <p style="font-size: 13px; color: var(--muted); margin-top: 0;">Scarica una copia completa di clienti, listino e consegne, oppure ripristina un file salvato in precedenza.</p>
+            <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
+                <a href="{{ url_for('main.export_backup') }}" class="btn btn-primary">⬇️ Scarica Backup (.json)</a>
+                <form method="POST" action="{{ url_for('main.restore_backup') }}" enctype="multipart/form-data" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                    <input type="file" name="backup_file" accept=".json" required style="width: auto; font-size: 13px; padding: 6px;">
+                    <button type="submit" class="btn btn-green">⬆️ Ripristina Backup</button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
     </div>
 </body>
 </html>
-<div class="card" style="border-top: 3px solid var(--primary);">
-    <h3>💾 Backup & Ripristino Database (.json)</h3>
-    <p style="font-size: 13px; color: var(--muted); margin-top: 0;">Scarica una copia completa di clienti, listino e consegne, oppure ripristina un file salvato in precedenza.</p>
-    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
-        <a href="{{ url_for('main.export_backup') }}" class="btn btn-primary">⬇️ Scarica Backup (.json)</a>
-        <form method="POST" action="{{ url_for('main.restore_backup') }}" enctype="multipart/form-data" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <input type="file" name="backup_file" accept=".json" required style="width: auto; font-size: 13px; padding: 6px;">
-            <button type="submit" class="btn btn-green">⬆️ Ripristina Backup</button>
-        </form>
-    </div>
-</div>
