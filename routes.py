@@ -41,6 +41,12 @@ def login():
         flash("Credenziali non valide.", "danger")
     return render_template("login.html")
 
+@main_bp.route("/ping", methods=["GET"])
+def ping():
+    from flask import Response
+    resp = Response("OK", status=200)
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp
 
 @main_bp.route("/logout")
 def logout():
