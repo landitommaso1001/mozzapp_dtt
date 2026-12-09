@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MozzApp DTT</title>
-    <link rel="apple-touch-icon" sizes="180x180" href="static/icon.png">
-    <link rel="icon" type="image/png" href="static/icon.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="icon.png">
+    <link rel="icon" type="image/png" href="icon.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="MozzApp DTT">
@@ -19,26 +19,31 @@
     </style>
 </head>
 <body>
-    <img src="static/icon.png" alt="MozzApp DTT">
+    <img src="icon.png" alt="MozzApp DTT">
     <div class="spinner"></div>
     <h2>MozzApp DTT</h2>
     <p id="statusMsg">Avvio del server in corso...</p>
 
     <script>
-        const targetUrl = "https://mozzapp-dtt.onrender.com";
+        const baseUrl = "https://mozzapp-dtt.onrender.com";
         let attempts = 0;
 
         async function wakeServer() {
             attempts++;
-            if (attempts > 4) {
+            if (attempts > 3) {
                 document.getElementById("statusMsg").textContent = "Risveglio del database (quasi pronto)...";
             }
             try {
-                await fetch(targetUrl, { mode: "no-cors", cache: "no-store" });
-                window.location.replace(targetUrl);
+                const res = await fetch(baseUrl + "/ping?t=" + Date.now(), { cache: "no-store" });
+                const text = await res.text();
+                if (res.ok && text.trim() === "OK") {
+                    window.location.replace(baseUrl + "/");
+                    return;
+                }
             } catch (err) {
-                setTimeout(wakeServer, 1500);
+                // Server is still booting up, keep waiting
             }
+            setTimeout(wakeServer, 2000);
         }
         wakeServer();
     </script>
