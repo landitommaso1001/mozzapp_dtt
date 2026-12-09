@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MozzApp DTT</title>
+    <link rel="apple-touch-icon" sizes="180x180" href="static/icon.png">
+    <link rel="icon" type="image/png" href="static/icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="MozzApp DTT">
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; text-align: center; padding: 20px; }
+        img { width: 84px; height: 84px; border-radius: 18px; margin-bottom: 18px; box-shadow: 0 6px 18px rgba(0,0,0,0.35); }
+        .spinner { width: 34px; height: 34px; border: 3.5px solid rgba(255,255,255,0.18); border-top-color: #38bdf8; border-radius: 50%; animation: spin 0.85s linear infinite; margin-bottom: 14px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        h2 { margin: 0 0 6px; font-size: 20px; }
+        p { color: #94a3b8; font-size: 14px; margin: 0; }
+    </style>
+</head>
+<body>
+    <img src="static/icon.png" alt="MozzApp DTT">
+    <div class="spinner"></div>
+    <h2>MozzApp DTT</h2>
+    <p id="statusMsg">Avvio del server in corso...</p>
+
+    <script>
+        const targetUrl = "https://onrender.com";
+        let attempts = 0;
+
+        async function wakeServer() {
+            attempts++;
+            if (attempts > 4) {
+                document.getElementById("statusMsg").textContent = "Risveglio del database (quasi pronto)...";
+            }
+            try {
+                await fetch(targetUrl, { mode: "no-cors", cache: "no-store" });
+                window.location.replace(targetUrl);
+            } catch (err) {
+                setTimeout(wakeServer, 1500);
+            }
+        }
+        wakeServer();
+    </script>
+</body>
+</html>
