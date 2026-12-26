@@ -374,10 +374,18 @@ def bulk_import_clients():
     else:
         raw_text = request.form.get("clients_text", "")
 
-    lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
-    if not lines:
+    raw_lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+    if not raw_lines:
         flash("Incolla almeno una riga o carica un file CSV.", "warning")
         return redirect(url_for("main.dashboard", tab="clients"))
+
+    lines = []
+    for ln in raw_lines:
+        if len(ln) >= 2 and ln.startswith('"') and ln.endswith('"'):
+            inner = ln[1:-1].replace('""', '"')
+            if ";" in inner or "," in inner:
+                ln = inner
+        lines.append(ln)
 
     delimiter = ";" if lines[0].count(";") >= lines[0].count(",") else ","
     reader = csv.reader(io.StringIO("\n".join(lines)), delimiter=delimiter)
