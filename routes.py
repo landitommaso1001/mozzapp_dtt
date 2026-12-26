@@ -28,6 +28,19 @@ def format_wa_phone(raw_phone):
     return digits
 
 
+def ledger_redirect(extra=None):
+    params = {"tab": "ledger"}
+    client_id = (request.values.get("filter_client_id") or "").strip()
+    payment = (request.values.get("filter_payment") or "").strip()
+    if client_id:
+        params["client_id"] = client_id
+    if payment:
+        params["payment"] = payment
+    if extra:
+        params.update(extra)
+    return redirect(url_for("main.dashboard", **params))
+
+
 @main_bp.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
@@ -117,8 +130,22 @@ def dashboard():
                 wa_url = f"https://wa.me/{wa_phone}?text={urllib.parse.quote(msg)}"
                 wa_client_name = last_delivery.client.name
 
+    edit_delivery_obj = None
+    edit_items_map = {}
+    edit_products = []
+    edit_id = request.args.get("edit_id", "")
+    if edit_id and edit_id.isdigit():
+        edit_delivery_obj = DeliveryLog.query.get(int(edit_id))
+        if edit_delivery_obj:
+            edit_items_map = {it.product_id: it for it in edit_delivery_obj.items}
+            edit_products = [p for p in products if p.available or p.id in edit_items_map]
+
     return render_template(
         "dashboard.html",
+        client_subtotals=client_subtotals,
+        edit_delivery_obj=edit_delivery_obj,
+        edit_items_map=edit_items_map,
+        edit_products=edit_products,
         active_tab=active_tab,
         clients=clients,
         products=products,
@@ -208,7 +235,7 @@ def mark_paid(delivery_id):
     log.payment_status = "Saldato"
     db.session.commit()
     flash(f"Consegna {log.code} segnata come Saldato.", "success")
-    return redirect(url_for("main.dashboard", tab="ledger"))
+    return ledger_redirect()
 
 
 @main_bp.route("/delivery/delete/<int:delivery_id>", methods=["POST"])
@@ -218,7 +245,8 @@ def delete_delivery(delivery_id):
     db.session.delete(log)
     db.session.commit()
     flash(f"Consegna {log.code} eliminata.", "warning")
-    return redirect(url_for("main.dashboard", tab="ledger"))
+    return ledger_redirect()
+
 # ================= CLIENT MANAGEMENT =================
 @main_bp.route("/client/add", methods=["POST"])
 @login_required
@@ -260,6 +288,145 @@ def delete_client(client_id):
     flash(f"Cliente '{client.name}' eliminato.", "warning")
     return redirect(url_for("main.dashboard", tab="clients"))
 
+@main_bp.route("/delivery/edit/<int:delivery_id>", methods=["POST"])
+@login_required
+def edit_delivery(delivery_id):
+    log = DeliveryLog.query.get_or_404(delivery_id)
+    new_client_id = request.form.get("client_id", "").strip()
+    new_date = request.form.get("delivery_date", "").strip()
+    new_payment = request.form.get("payment_status", log.payment_status).strip()
+    new_notes = request.form.get("notes", "").strip()
+
+    if new_client_id.isdigit():
+        client = Client.query.get_or_404(int(new_client_id))
+        client_changed = (client.id != log.client_id)
+        log.client_id = client.id
+    else:
+        client = log.client
+        client_changed = False
+
+    if new_date:
+        log.date = new_date
+    if new_payment in ("Da Saldare", "Saldato"):
+        log.payment_status = new_payment
+    log.notes = new_notes
+
+    existing_by_prod = {it.product_id: it for it in log.items}
+    all_products = Product.query.order_by(Product.name.asc()).all()
+
+    updated_items = []
+    total_real_amount = 0.0
+
+    for prod in all_products:
+        existing_it = existing_by_prod.get(prod.id)
+        if not prod.available and not existing_it:
+            continue
+
+        raw_real = request.form.get(f"real_kg_{prod.id}", "").strip().replace(",", ".")
+        raw_dtt = request.form.get(f"dtt_kg_{prod.id}", "").strip().replace(",", ".")
+
+        real_kg = float(raw_real) if raw_real else 0.0
+        dtt_kg = float(raw_dtt) if raw_dtt != "" else real_kg
+
+        if real_kg > 0 or dtt_kg > 0:
+            unit_price = (
+                existing_it.unit_price
+                if (existing_it and not client_changed)
+                else prod.get_price_for_category(client.category)
+            )
+            line_total = round(real_kg * unit_price, 2)
+            total_real_amount += line_total
+            updated_items.append(
+                DeliveryItem(
+                    product_id=prod.id,
+                    product_name=prod.name,
+                    dtt_group=prod.dtt_group,
+                    real_kg=real_kg,
+                    dtt_kg=dtt_kg,
+                    unit_price=unit_price,
+                    line_total=line_total,
+                )
+            )
+
+    if not updated_items:
+        flash("Mantieni almeno un prodotto con quantità maggiore di 0.", "danger")
+        return ledger_redirect({"edit_id": log.id})
+
+    log.items.clear()
+    log.items.extend(updated_items)
+    log.total_real_amount = round(total_real_amount, 2)
+    db.session.commit()
+
+    flash(f"Consegna {log.code} aggiornata (€ {log.total_real_amount:.2f} reali).", "success")
+    return ledger_redirect()
+
+
+@main_bp.route("/client/bulk-import", methods=["POST"])
+@login_required
+def bulk_import_clients():
+    import csv
+    import io
+
+    raw_text = ""
+    uploaded = request.files.get("clients_file")
+    if uploaded and uploaded.filename:
+        raw_text = uploaded.read().decode("utf-8-sig", errors="replace")
+    else:
+        raw_text = request.form.get("clients_text", "")
+
+    lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+    if not lines:
+        flash("Incolla almeno una riga o carica un file CSV.", "warning")
+        return redirect(url_for("main.dashboard", tab="clients"))
+
+    delimiter = ";" if lines[0].count(";") >= lines[0].count(",") else ","
+    reader = csv.reader(io.StringIO("\n".join(lines)), delimiter=delimiter)
+
+    valid_categories = {"ristorante": "Ristorante", "alimentari": "Alimentari", "special": "Special"}
+    added = 0
+    skipped = 0
+
+    for idx, row in enumerate(reader):
+        if not row or not row[0].strip():
+            continue
+        name = row[0].strip()
+        if idx == 0 and name.lower() in ("nome", "name", "ragione sociale", "cliente"):
+            continue
+
+        phone = row[1].strip() if len(row) > 1 else ""
+        address = row[2].strip() if len(row) > 2 else ""
+        raw_cat = row[3].strip().lower() if len(row) > 3 else ""
+        category = valid_categories.get(raw_cat, "Ristorante")
+
+        duplicate = Client.query.filter(
+            db.func.lower(Client.name) == name.lower(),
+            db.func.lower(Client.address) == address.lower(),
+        ).first()
+        if duplicate:
+            skipped += 1
+            continue
+
+        db.session.add(Client(name=name, phone=phone, address=address, category=category))
+        added += 1
+
+    db.session.commit()
+    flash(f"Importazione completata: {added} clienti aggiunti, {skipped} già presenti.", "success")
+    return redirect(url_for("main.dashboard", tab="clients"))
+
+@main_bp.route("/client/csv-template", methods=["GET"])
+@login_required
+def download_clients_csv_template():
+    csv_content = (
+        "\ufeff"
+        "Nome;Telefono;Luogo di Consegna;Categoria\n"
+        "Ristorante Da Mario;3331234567;Via Roma 10, Maiori (SA);Ristorante\n"
+        "Alimentari La Piazza;3387654321;Corso Reginna 45, Maiori (SA);Alimentari\n"
+    )
+    return Response(
+        csv_content,
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=modello_clienti_mozzapp.csv"},
+    )
 
 # ================= PRODUCT LIST MANAGEMENT =================
 @main_bp.route("/product/add", methods=["POST"])
